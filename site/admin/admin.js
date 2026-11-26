@@ -96,12 +96,19 @@
 
   function ordersTable(list, full) {
     if (!list.length) return '<div class="empty">No orders yet. Place a test order from the storefront to see it here.</div>';
-    return '<div class="table-wrap"><table class="t"><thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Status</th><th></th></tr></thead><tbody>' +
+    return '<div class="table-wrap"><table class="t"><thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Shipping</th><th>Status</th><th></th></tr></thead><tbody>' +
       list.map(function (o) {
-        return '<tr><td><b>' + esc(o.id) + '</b></td><td>' + fmtDate(o.createdAt) + '</td><td>' + esc(o.customerName) + '<div class="muted" style="font-size:.8rem">' + esc(o.email) + '</div></td><td>' + o.items.reduce(function (s, l) { return s + l.qty; }, 0) + '</td><td><b>' + rupees(o.total) + '</b></td><td style="font-size:.85rem">' + payLabel(o) + '</td>' +
+        return '<tr><td><b>' + esc(o.id) + '</b></td><td>' + fmtDate(o.createdAt) + '</td><td>' + esc(o.customerName) + '<div class="muted" style="font-size:.8rem">' + esc(o.email) + '</div></td><td>' + o.items.reduce(function (s, l) { return s + l.qty; }, 0) + '</td><td><b>' + rupees(o.total) + '</b></td><td style="font-size:.85rem">' + payLabel(o) + '</td><td style="font-size:.8rem">' + shipCell(o) + '</td>' +
           '<td><select class="status-sel" data-status="' + esc(o.id) + '" aria-label="Status for ' + esc(o.id) + '">' + STATUSES.map(function (st) { return '<option value="' + st + '"' + (st === o.status ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select></td>' +
           '<td><button class="linkbtn" type="button" data-view="' + esc(o.id) + '">View</button></td></tr>';
       }).join('') + '</tbody></table></div>';
+  }
+  function shipCell(o) {
+    var s = o.shipment;
+    if (!s) return '<span class="muted">\u2014</span>';
+    if (s.error && !s.awb) return '<span style="color:var(--danger)">Shiprocket error</span>';
+    if (s.awb) return esc(s.courier || 'Courier') + '<div class="muted">' + esc(s.awb) + '</div><div class="muted">' + esc(s.status || '') + '</div>';
+    return 'In Shiprocket<div class="muted">' + esc(s.status || 'NEW') + '</div>';
   }
   var ORDERS_CACHE = [];
   function bindOrderSelects() {
@@ -124,8 +131,56 @@
       '<div class="card" style="padding:16px"><b>Totals</b><p style="margin:6px 0 0">Subtotal ' + rupees(o.subtotal) + '<br>Discount ' + (o.discount ? '-' + rupees(o.discount) : 'none') + (o.coupon ? ' (' + esc(o.coupon.code) + ')' : '') + '<br>Shipping ' + (o.shipping ? rupees(o.shipping) : 'free') + '<br><b>Total ' + rupees(o.total) + '</b></p></div></div>' +
       '<h3 style="margin-top:18px">Items</h3>' + o.items.map(function (l) { return '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f0e6eb"><span>' + esc(l.name) + ' &times; ' + l.qty + '</span><b>' + rupees(l.lineTotal) + '</b></div>'; }).join('') +
       (o.notes ? '<p style="margin-top:14px"><b>Note:</b> ' + esc(o.notes) + '</p>' : '') +
+      shipBox(o) +
       '<h3 style="margin-top:18px">History</h3>' + o.statusHistory.map(function (h) { return '<div class="muted" style="font-size:.9rem">' + fmtDT(h.at) + ' &middot; ' + esc(h.status) + '</div>'; }).join('') +
       '<div style="margin-top:20px"><button class="btn ghost small" type="button" onclick="document.getElementById(\'modal\').classList.remove(\'open\')">Close</button></div>');
+    bindShipBox(o);
+  }
+
+  // ---- Shiprocket panel inside an order
+  function shipBox(o) {
+    var s = o.shipment || {};
+    var blocked = o.status === 'cancelled' || o.paymentStatus === 'awaiting_payment' || o.paymentStatus === 'payment_cancelled';
+    var h = '<h3 style="margin-top:18px">Shipping (Shiprocket)</h3><div class="card" style="padding:16px" id="shipbox">';
+    if (s.awb) {
+      h += '<p style="margin:0"><b>' + esc(s.courier || 'Courier') + '</b> &middot; AWB ' + esc(s.awb) + '<br><span class="muted">' + esc(s.status || '') + (s.updatedAt ? ' &middot; updated ' + fmtDT(s.updatedAt) : '') + '</span></p>' +
+        '<div class="buy-row" style="margin-top:10px;flex-wrap:wrap">' + (s.labelUrl ? '<a class="btn small" href="' + esc(s.labelUrl) + '" target="_blank" rel="noopener">Download label</a>' : '') +
+        '<a class="btn ghost small" href="' + esc(s.trackUrl) + '" target="_blank" rel="noopener">Track</a>' +
+        '<button class="linkbtn" type="button" data-sr="track">Refresh tracking</button></div>';
+    } else if (blocked) {
+      h += '<p class="muted" style="margin:0">' + (o.status === 'cancelled' ? 'Cancelled orders are not shipped.' : 'Ship once the online payment is received.') + '</p>';
+    } else {
+      h += (s.srOrderId ? '<p style="margin:0">In Shiprocket as order ' + esc(s.srOrderId) + '. Choose a courier and ship.</p>' : '<p style="margin:0">Not sent to Shiprocket yet.</p>') +
+        '<div class="buy-row" style="margin-top:10px;flex-wrap:wrap;align-items:center">' +
+        '<select class="field" id="sr-courier" style="max-width:320px"><option value="">Cheapest courier (automatic)</option></select>' +
+        '<button class="linkbtn" type="button" data-sr="couriers">Show couriers and rates</button></div>' +
+        '<div class="buy-row" style="margin-top:10px;flex-wrap:wrap"><button class="btn small" type="button" data-sr="ship">Ship with Shiprocket</button>' +
+        (s.srOrderId ? '' : '<button class="btn ghost small" type="button" data-sr="push">Only send to Shiprocket</button>') + '</div>' +
+        '<p class="muted" style="font-size:.82rem;margin:8px 0 0">"Ship" assigns the courier and AWB, books the pickup and makes the label. The charge comes from your Shiprocket wallet.</p>';
+    }
+    if (s.error) h += '<p style="color:var(--danger);font-size:.88rem;margin:10px 0 0">' + esc(s.error) + '</p>';
+    return h + '<p class="muted" id="sr-msg" role="status" style="font-size:.88rem;margin:8px 0 0"></p></div>';
+  }
+  function bindShipBox(o) {
+    $$('[data-sr]', document.getElementById('m-box')).forEach(function (b) {
+      b.addEventListener('click', async function () {
+        var act = b.getAttribute('data-sr'), msg = document.getElementById('sr-msg');
+        b.disabled = true; msg.style.color = ''; msg.textContent = { ship: 'Booking courier and pickup\u2026', push: 'Sending\u2026', couriers: 'Checking couriers\u2026', track: 'Checking tracking\u2026' }[act];
+        var r;
+        if (act === 'couriers') r = await api('GET', '/admin/orders/' + o.id + '/shiprocket/couriers');
+        else r = await api('POST', '/admin/orders/' + o.id + '/shiprocket/' + act, act === 'ship' ? { courierId: (document.getElementById('sr-courier') || {}).value || null } : {});
+        b.disabled = false;
+        if (r.status !== 200) { msg.style.color = 'var(--danger)'; msg.textContent = r.body.error || 'Shiprocket did not respond.'; return; }
+        if (act === 'couriers') {
+          var sel = document.getElementById('sr-courier');
+          sel.innerHTML = '<option value="">Cheapest courier (automatic)</option>' + r.body.couriers.map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + ' \u00b7 ' + rupees(c.rate) + (c.days ? ' \u00b7 ' + esc(c.days) + ' days' : '') + '</option>'; }).join('');
+          msg.textContent = r.body.couriers.length ? r.body.couriers.length + ' couriers can deliver this order.' : 'No courier serves this pincode.';
+          return;
+        }
+        toast({ ship: 'Shipment booked', push: 'Sent to Shiprocket', track: 'Tracking updated' }[act]);
+        if (TAB === 'orders') await orders(); viewOrder(o.id);
+      });
+    });
   }
 
   async function orders() {
@@ -174,6 +229,7 @@
       '<div class="two"><label class="l">Name<input class="field" name="name" required value="' + esc(p.name) + '"></label><label class="l">Category<select class="field" name="category">' + Object.keys(CATS).map(function (k) { return '<option value="' + k + '"' + (k === p.category ? ' selected' : '') + '>' + CATS[k] + '</option>'; }).join('') + '</select></label></div>' +
       '<div class="two"><label class="l">Price (₹)<input class="field" name="price" type="number" min="0" step="0.01" required value="' + esc(p.price) + '"></label><label class="l">Was price (optional)<input class="field" name="compareAt" type="number" min="0" step="0.01" value="' + esc(p.compareAt || '') + '"></label></div>' +
       '<div class="two"><label class="l">Stock<input class="field" name="stock" type="number" min="0" required value="' + esc(p.stock) + '"></label><label class="l">Short line (shop card)<input class="field" name="shortDesc" maxlength="240" value="' + esc(p.shortDesc) + '"></label></div>' +
+      '<label class="l">Package weight in kg (for shipping; empty = default from Settings)<input class="field" name="weightKg" type="number" min="0" step="0.01" placeholder="e.g. 0.25" value="' + esc(p.weightKg || '') + '"></label>' +
       '<label class="l">Description<textarea class="field" name="description" rows="5">' + esc(p.description) + '</textarea></label>' +
       '<div><span class="l" style="display:block;margin-bottom:6px">Photos (resized in your browser)</span><div class="imgs" id="imgs"></div><input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple style="margin-top:10px"><p class="muted" id="upmsg" style="font-size:.85rem;margin:6px 0 0" aria-live="polite"></p></div>' +
       '<div class="two"><label class="l" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="active"' + (p.active ? ' checked' : '') + '> Show in the shop</label><label class="l" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="featured"' + (p.featured ? ' checked' : '') + '> Show on the home page</label></div>' +
@@ -195,7 +251,7 @@
     });
     $('#pf').addEventListener('submit', async function (e) {
       e.preventDefault(); var f = e.target, err = $('#pf-err'); err.textContent = '';
-      var body = { name: f.name.value.trim(), category: f.category.value, price: f.price.value, compareAt: f.compareAt.value || null, stock: f.stock.value, shortDesc: f.shortDesc.value.trim(), description: f.description.value.trim(), active: f.active.checked, featured: f.featured.checked, images: imgs };
+      var body = { name: f.name.value.trim(), category: f.category.value, price: f.price.value, compareAt: f.compareAt.value || null, stock: f.stock.value, shortDesc: f.shortDesc.value.trim(), description: f.description.value.trim(), active: f.active.checked, featured: f.featured.checked, images: imgs, weightKg: f.weightKg.value };
       var r = p.id ? await api('PUT', '/admin/products/' + p.id, body) : await api('POST', '/admin/products', body);
       if (r.status !== 200 && r.status !== 201) { err.textContent = r.body.error || 'Could not save.'; return; }
       closeModal(); toast('Product saved. The storefront is updated.'); products();
@@ -257,7 +313,7 @@
   async function settings() {
     var r = await api('GET', '/admin/settings'); var s = (r.body && r.body.settings) || null;
     if (!s) { shell('settings', '<h1>Settings</h1><p class="muted">Could not load the settings. Refresh and try again.</p>'); return; }
-    var st = s.store || {}, sh = s.shipping || {}, tx = s.tax || {};
+    var st = s.store || {}, sh = s.shipping || {}, tx = s.tax || {}, srs = s.shiprocket || {};
     shell('settings', '<div class="a-bar"><div><h1>Settings</h1><p class="muted" style="margin:0">Store details, shipping and tax. Changes show on the storefront straight away.</p></div></div>' +
       '<form id="sf" class="card" style="padding:22px;margin-bottom:18px">' +
       '<h3>Store details</h3><div class="two">' +
@@ -276,6 +332,12 @@
       '<label class="l">Tax rate (%)<input class="field" name="rate" type="number" min="0" max="100" step="0.01" value="' + esc(tx.rate) + '"></label>' +
       '<label class="l">Label shown at checkout<input class="field" name="label" value="' + esc(tx.label) + '"></label></div>' +
       '<p class="muted" style="font-size:.85rem">Leave the rate at 0 if your prices already include tax.</p>' +
+      '<h3 style="margin-top:22px">Shiprocket</h3>' +
+      '<p class="muted" style="font-size:.9rem">' + (srs.connected ? '<b style="color:var(--ok)">Connected.</b>' : '<b>Not connected.</b> Add SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD in Vercel to turn it on.') + ' The pickup location name must match one in Shiprocket &gt; Settings &gt; Pickup addresses exactly.</p>' +
+      '<div class="two"><label class="l">Pickup location name<input class="field" name="srPickup" value="' + esc(srs.pickupLocation || 'Primary') + '"></label>' +
+      '<label class="l" style="display:flex;gap:8px;align-items:center;margin-top:22px"><input type="checkbox" name="srAuto"' + (srs.autoPush !== false ? ' checked' : '') + '> Send new orders to Shiprocket automatically</label>' +
+      '<label class="l">Default weight per item (kg)<input class="field" name="srWeight" type="number" min="0.01" step="0.01" value="' + esc(srs.weight) + '"></label>' +
+      '<label class="l">Box size L &times; B &times; H (cm)<span style="display:flex;gap:6px"><input class="field" name="srL" type="number" min="1" value="' + esc(srs.length) + '"><input class="field" name="srB" type="number" min="1" value="' + esc(srs.breadth) + '"><input class="field" name="srH" type="number" min="1" value="' + esc(srs.height) + '"></span></label></div>' +
       '<div class="buy-row" style="margin-top:18px"><button class="btn" type="submit">Save settings</button></div>' +
       '<p class="muted" id="sf-msg" role="status" style="margin-top:12px"></p></form>');
     function fail(msg) { $('#sf-msg').textContent = msg; $('#sf-msg').style.color = 'var(--danger)'; }
@@ -285,7 +347,8 @@
       var body = {
         store: { name: f.storename.value, tagline: f.tagline.value, email: f.email.value, phone: f.phone.value, address: f.address.value, gstin: f.gstin.value, hours: f.hours.value },
         shipping: { flat: f.flat.value, freeOver: f.freeOver.value, note: f.shipnote.value },
-        tax: { rate: f.rate.value, label: f.label.value }
+        tax: { rate: f.rate.value, label: f.label.value },
+        shiprocket: { pickupLocation: f.srPickup.value.trim(), autoPush: f.srAuto.checked, weight: f.srWeight.value, length: f.srL.value, breadth: f.srB.value, height: f.srH.value }
       };
       var out = await api('PUT', '/admin/settings', body);
       if (out.status !== 200) return fail(out.body.error || 'Could not save. Check the fields and try again.');

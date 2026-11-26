@@ -11,7 +11,7 @@
   var REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // store settings the storefront may show (set from /api/config at boot; never gateway keys)
-  var CFG = { shipping: { flat: 49, freeOver: 499, note: '' }, store: { name: 'Ananta Beauty' }, tax: { rate: 0, label: 'Tax' }, payments: { cod: true, online: false } };
+  var CFG = { shipping: { flat: 49, freeOver: 499, note: '' }, store: { name: 'Ananta Beauty' }, tax: { rate: 0, label: 'Tax' }, payments: { cod: true, online: false }, delivery: {} };
   var MOBILE_Q = '(max-width: 720px)';
   function isMobile() { return !!(window.matchMedia && window.matchMedia(MOBILE_Q).matches); }
   function $(s, r) { return (r || document).querySelector(s); }
@@ -324,6 +324,7 @@
       '<div class="buybox"><div class="buy-row" style="margin-top:0"><div class="qty" role="group" aria-label="Quantity"><button type="button" id="dec" aria-label="One less">&minus;</button><output id="qty" aria-live="polite">1</output><button type="button" id="inc" aria-label="One more">+</button></div>' +
       '<button class="btn" type="button" id="add"' + (p.inStock ? '' : ' disabled') + '>' + (p.inStock ? 'Add to bag' : 'Sold out for now') + '</button></div>' +
       '<div class="buy-row"><button class="linkbtn" type="button" id="wish">Save to wishlist</button></div></div>' +
+      (CFG.delivery.check ? '<form class="coupon" id="pin-form" novalidate style="margin-top:16px"><label for="pin" style="position:absolute;left:-9999px">Delivery pincode</label><input class="field" id="pin" inputmode="numeric" maxlength="6" placeholder="Enter pincode for delivery date" autocomplete="postal-code"><button class="btn ghost small" type="submit">Check</button></form><p class="coupon-msg" id="pin-msg" aria-live="polite"></p>' : '') +
       '<div class="perks"><div>Cash on delivery available</div><div>Pay in cash or UPI when it arrives</div><div>Ingredient list on the pack label</div></div></div>';
     // description and details sit full-width at the bottom of the page (Ankur's note, 10 Nov)
     var descEl = $('#pd-desc');
@@ -347,6 +348,26 @@
     $('#dec', root).addEventListener('click', function () { qty = Math.max(1, qty - 1); $('#qty', root).textContent = qty; });
     $('#inc', root).addEventListener('click', function () { qty = Math.min(20, qty + 1); $('#qty', root).textContent = qty; });
     $('#add', root).addEventListener('click', function () { addToCart(p.id, qty); });
+    var pf = $('#pin-form', root);
+    if (pf) {
+      try { var savedPin = localStorage.getItem('ananta.pin'); if (savedPin) $('#pin', root).value = savedPin; } catch (e) { /* ignore */ }
+      pf.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        var pin = $('#pin', root).value.trim(), msg = $('#pin-msg', root);
+        msg.className = 'coupon-msg';
+        if (!/^\d{6}$/.test(pin)) { msg.textContent = 'Enter a 6-digit pincode.'; msg.classList.add('bad'); return; }
+        msg.textContent = 'Checking\u2026';
+        var d = await api('GET', '/delivery?pincode=' + pin);
+        var b = d.body || {};
+        try { localStorage.setItem('ananta.pin', pin); } catch (e2) { /* ignore */ }
+        if (b.serviceable === true) {
+          var when = b.minDays ? (b.minDays === b.maxDays ? b.minDays + ' days' : b.minDays + '\u2013' + b.maxDays + ' days') : 'a few days';
+          msg.textContent = 'Delivers to ' + pin + ' in about ' + when + '.' + (b.cod ? ' Cash on delivery available.' : ' Prepaid only for this pincode.');
+          msg.classList.add('ok');
+        } else if (b.serviceable === false) { msg.textContent = 'Sorry, we cannot deliver to ' + pin + ' yet.'; msg.classList.add('bad'); }
+        else msg.textContent = 'We could not check right now. Most pincodes in India are covered.';
+      });
+    }
     $('#wish', root).addEventListener('click', async function () {
       if (!localStorage.getItem(KEY_TOKEN)) { location.href = '/login?next=' + encodeURIComponent(location.pathname.split('/').pop() + location.search); return; }
       var w = await api('POST', '/me/wishlist', { productId: p.id });
@@ -525,6 +546,7 @@
       '<div class="summary" style="margin-top:18px;max-width:420px;margin-left:auto">' + totalsHtml(o) + '</div>' +
       '<div class="two" style="margin-top:20px"><div class="card" style="padding:20px"><b>Delivering to</b><p style="margin:6px 0 0">' + esc(o.address.name) + '<br>' + esc(o.address.line1) + (o.address.line2 ? ', ' + esc(o.address.line2) : '') + '<br>' + esc(o.address.city) + ', ' + esc(o.address.state) + ' ' + esc(o.address.pincode) + '</p></div>' +
       '<div class="card" style="padding:20px"><b>Payment</b><p style="margin:6px 0 0">' + payLabel(o) + '</p>' + (o.paymentStatus === 'awaiting_payment' && o.status !== 'cancelled' ? '<button class="btn small" type="button" id="paynow" style="margin-top:10px">Pay ' + rupees(o.total) + ' now</button>' : '') + '<p class="muted" style="margin:6px 0 0;font-size:.88rem">Placed ' + new Date(o.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) + '</p></div></div>' +
+      (o.shipment && o.shipment.awb ? '<div class="card" style="padding:20px;margin-top:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>Shipment</b><p style="margin:6px 0 0">' + esc(o.shipment.courier || 'Courier') + ' &middot; AWB ' + esc(o.shipment.awb) + '</p>' + (o.shipment.status ? '<p class="muted" style="margin:4px 0 0;font-size:.88rem">' + esc(o.shipment.status) + '</p>' : '') + '</div><a class="btn small" href="' + esc(o.shipment.trackUrl) + '" target="_blank" rel="noopener">Track shipment</a></div>' : '') +
       '<div style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap"><a class="btn" href="/shop">Keep shopping</a>' + (localStorage.getItem(KEY_TOKEN) ? '<a class="btn ghost" href="/dashboard">My orders</a>' : '') + '</div></div>';
     var pn = $('#paynow');
     if (pn) pn.addEventListener('click', async function () {
@@ -594,7 +616,7 @@
       panel.innerHTML = '<div class="tab-panel"><h2 style="font-size:1.6rem">Your orders</h2>' + (list.length ? list.map(function (o) {
         return '<article class="order-card reveal in"><div class="top"><div><b>' + esc(o.id) + '</b> <span class="muted" style="font-size:.88rem">&middot; ' + new Date(o.createdAt).toLocaleDateString('en-IN', { dateStyle: 'medium' }) + '</span></div><span class="status-pill ' + esc(o.status) + '">' + esc(o.status) + '</span></div>' +
           '<div class="thumbs">' + o.items.map(function (l) { return '<img src="' + esc(l.image) + '" alt="" title="' + esc(l.name) + '">'; }).join('') + '</div>' +
-          '<div class="top"><span>' + o.items.reduce(function (s, l) { return s + l.qty; }, 0) + ' item(s) &middot; <strong>' + rupees(o.total) + '</strong></span><a class="link-arrow" href="/order?id=' + esc(o.id) + '">Details <span aria-hidden="true">&rarr;</span></a></div></article>';
+          '<div class="top"><span>' + o.items.reduce(function (s, l) { return s + l.qty; }, 0) + ' item(s) &middot; <strong>' + rupees(o.total) + '</strong></span><span style="display:flex;gap:16px;flex-wrap:wrap">' + (o.shipment && o.shipment.trackUrl ? '<a class="link-arrow" href="' + esc(o.shipment.trackUrl) + '" target="_blank" rel="noopener">Track</a>' : '') + '<a class="link-arrow" href="/order?id=' + esc(o.id) + '">Details <span aria-hidden="true">&rarr;</span></a></span></div></article>';
       }).join('') : '<div class="empty">No orders yet. <a href="/shop">Find your first routine</a>.</div>') + '</div>';
     }
     async function addressesTab() {
@@ -676,7 +698,7 @@
     initChrome();
     var ready = Promise.resolve();
     window.AnantaApp.ready = ready;
-    try { var cfgRes = await api('GET', '/config'); if (cfgRes.status === 200) { CFG.shipping = cfgRes.body.shipping || CFG.shipping; CFG.tax = cfgRes.body.tax || CFG.tax; CFG.store = cfgRes.body.store || CFG.store; CFG.payments = cfgRes.body.payments || CFG.payments; } } catch (e) { /* defaults stay */ }
+    try { var cfgRes = await api('GET', '/config'); if (cfgRes.status === 200) { CFG.shipping = cfgRes.body.shipping || CFG.shipping; CFG.tax = cfgRes.body.tax || CFG.tax; CFG.store = cfgRes.body.store || CFG.store; CFG.payments = cfgRes.body.payments || CFG.payments; CFG.delivery = cfgRes.body.delivery || {}; } } catch (e) { /* defaults stay */ }
     fillConfig();
     var p = document.body.dataset.page === 'admin' ? 'admin' : page();
     try {

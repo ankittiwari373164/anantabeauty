@@ -48,10 +48,14 @@ function must({ data, error }) {
   return data;
 }
 
+const { createShiprocket } = require('./shiprocket');
+let _sr = null;
+const sr = () => _sr || (_sr = createShiprocket({ db, must, getSettings }));
+
 function productOut(r) {
   return { id: r.id, slug: r.slug, name: r.name, category: r.category, price: num(r.price), compareAt: num(r.compare_at),
     shortDesc: r.short_desc, description: r.description, images: r.images || [], stock: r.stock, active: r.active,
-    featured: r.featured, sourceUrl: r.source_url };
+    featured: r.featured, sourceUrl: r.source_url, weightKg: num(r.weight_kg) };
 }
 function publicProduct(r) { const p = productOut(r); p.inStock = r.stock > 0; delete p.stock; return p; }
 function couponOut(r) {
@@ -63,7 +67,16 @@ function orderOut(r) {
     customerName: r.customer_name, email: r.email, phone: r.phone, address: r.address, items: r.items,
     subtotal: num(r.subtotal), discount: num(r.discount), shipping: num(r.shipping), tax: num(r.tax), total: num(r.total),
     coupon: r.coupon, paymentMethod: r.payment_method, paymentStatus: r.payment_status, notes: r.notes,
-    paidAt: r.paid_at || null, paymentId: r.razorpay_payment_id || null };
+    paidAt: r.paid_at || null, paymentId: r.razorpay_payment_id || null,
+    shipment: r.awb_code || r.sr_order_id || r.ship_status ? { courier: r.courier_name || null, awb: r.awb_code || null,
+      status: r.ship_status || null, trackUrl: r.awb_code ? 'https://shiprocket.co/tracking/' + encodeURIComponent(r.awb_code) : null,
+      updatedAt: r.ship_updated_at || null } : null };
+}
+// admin sees a little more about the shipment
+function adminOrderOut(r) {
+  const o = orderOut(r);
+  o.shipment = Object.assign(o.shipment || {}, { srOrderId: r.sr_order_id || null, srShipmentId: r.sr_shipment_id || null, labelUrl: r.label_url || null, error: r.ship_error || null });
+  return o;
 }
 function userOut(u) {
   return { id: u.id, role: u.role, name: u.name, email: u.email, phone: u.phone || '', createdAt: u.created_at,
@@ -155,8 +168,11 @@ function productFromBody(b, existing) {
   const slug = String(b.slug || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 120);
   if (!slug) return { error: 'Product link name (slug) is empty.' };
   const images = Array.isArray(b.images) ? b.images.filter((x) => typeof x === 'string' && x).slice(0, 6) : (existing ? existing.images : []);
+  const wRaw = b.weightKg === undefined ? (existing ? existing.weightKg : null) : b.weightKg;
+  const weight = wRaw === null || wRaw === '' ? null : Number(wRaw);
+  if (weight !== null && !(weight > 0 && weight < 100)) return { error: 'Weight must be in kg, for example 0.25.' };
   return { row: { slug, name, category: b.category, price: money(price), compare_at: b.compareAt ? money(Number(b.compareAt)) : null,
-    short_desc: str(b.shortDesc, 240), description: String(b.description || '').slice(0, 4000), images, stock,
+    short_desc: str(b.shortDesc, 240), description: String(b.description || '').slice(0, 4000), images, stock, weight_kg: weight,
     active: b.active !== false, featured: !!b.featured } };
 }
 function couponFromBody(b, existing) {
@@ -193,7 +209,7 @@ async function summary() {
   const { count: couponCount } = await db().from('coupons').select('code', { count: 'exact', head: true });
   return { revenue, orderCount: orders.length, liveOrderCount: live.length, byStatus, productCount: products.length,
     customerCount: customerCount || 0, lowStock: products.filter((p) => p.stock <= LOW_STOCK).map((p) => ({ id: p.id, name: p.name, stock: p.stock })),
-    recentOrders: orders.slice(0, 6).map(orderOut), revenueByDay: days, averageOrder: live.length ? money(revenue / live.length) : 0,
+    recentOrders: orders.slice(0, 6).map(adminOrderOut), revenueByDay: days, averageOrder: live.length ? money(revenue / live.length) : 0,
     couponCount: couponCount || 0 };
 }
 
@@ -215,6 +231,11 @@ async function startRazorpay(o) {
   return { keyId: rzpId(), orderId: ro.id, amount: ro.amount, currency: ro.currency || 'INR', name: s.store.name || 'Ananta Beauty',
     description: 'Order ' + o.id, prefill: { name: o.customer_name, email: o.email, contact: o.phone } };
 }
+// once an online order is paid, send it to Shiprocket (if turned on)
+async function afterPaid(id) {
+  const o = await getOrderRow(id);
+  if (o && o.payment_status === 'paid' && o.status !== 'cancelled') await sr().autoPush(o);
+}
 // make sure a Razorpay payment is captured (accounts without auto-capture leave it "authorized")
 async function ensureCaptured(pay) {
   if (pay.status === 'authorized') pay = await rzp('POST', '/payments/' + pay.id + '/capture', { amount: pay.amount, currency: pay.currency || 'INR' });
@@ -227,6 +248,7 @@ async function settleFromRazorpay(o) {
   for (const pay of (list.items || [])) {
     if ((pay.status === 'captured' || pay.status === 'authorized') && await ensureCaptured(pay)) {
       must(await db().rpc('app_mark_paid', { p_rzp_order: o.razorpay_order_id, p_payment: pay.id }));
+      await afterPaid(o.id);
       return true;
     }
   }
@@ -277,7 +299,7 @@ async function handle(method, fullPath, body, token) {
   if (p === '/api/config' && method === 'GET') {
     const s = await getSettings();
     return ok({ shippingFlat: s.shipping.flat, freeShippingOver: s.shipping.freeOver, statuses: STATUSES, store: s.store, tax: { rate: s.tax.rate, label: s.tax.label }, shipping: s.shipping,
-      payments: { cod: true, online: rzpEnabled() } });
+      payments: { cod: true, online: rzpEnabled() }, delivery: { check: sr().enabled() } });
   }
   if (p === '/api/policies' && method === 'GET') return ok({ policies: await policyList(false) });
   if ((m = p.match(/^\/api\/policies\/([a-z]+)$/)) && method === 'GET') {
@@ -308,6 +330,13 @@ async function handle(method, fullPath, body, token) {
   if (p === '/api/categories' && method === 'GET') {
     const rows = must(await db().from('products').select('category').eq('active', true));
     return ok({ categories: Object.keys(CATEGORIES).map((k) => ({ key: k, label: CATEGORIES[k], count: rows.filter((x) => x.category === k).length })) });
+  }
+  if (p === '/api/delivery' && method === 'GET') {
+    const pin = String(q.get('pincode') || '').trim();
+    if (!/^\d{6}$/.test(pin)) return err(400, 'Enter a 6-digit pincode.');
+    if (!sr().enabled()) return ok({ serviceable: null });
+    try { return ok(await sr().checkPincode(pin)); }
+    catch (e) { console.error('pincode', e.message); return ok({ serviceable: null }); }
   }
   if (p === '/api/quote' && method === 'POST') return ok(await quote(body.items, body.couponCode));
   if (p === '/api/contact' && method === 'POST') {
@@ -436,7 +465,8 @@ async function handle(method, fullPath, body, token) {
         return err(502, 'Could not start the online payment. Nothing was charged. Please try again or choose pay on delivery.');
       }
     }
-    return ok({ order: orderOut(saved), guestToken: guestToken || null, razorpay }, 201);
+    const finalRow = online ? saved : await sr().autoPush(saved);
+    return ok({ order: orderOut(finalRow), guestToken: guestToken || null, razorpay }, 201);
   }
   if ((m = p.match(/^\/api\/orders\/([^/]+)$/)) && method === 'GET') {
     const od = must(await db().from('orders').select('*').eq('id', decodeURIComponent(m[1])).maybeSingle());
@@ -472,6 +502,7 @@ async function handle(method, fullPath, body, token) {
         await ensureCaptured(pay);
       } catch (e) { console.error('capture check', e.message); /* signature is valid; the webhook or daily check will finish it */ }
       must(await db().rpc('app_mark_paid', { p_rzp_order: rid, p_payment: pid }));
+      await afterPaid(o.id);
       return ok({ order: orderOut(await getOrderRow(o.id)) });
     }
     if (p === '/api/payments/razorpay/cancel') {
@@ -491,7 +522,7 @@ async function handle(method, fullPath, body, token) {
     if (p === '/api/admin/orders' && method === 'GET') {
       let qy = db().from('orders').select('*').order('created_at', { ascending: false }).limit(1000);
       const st = q.get('status'); if (st && st !== 'all') qy = qy.eq('status', st);
-      return ok({ orders: must(await qy).map(orderOut) });
+      return ok({ orders: must(await qy).map(adminOrderOut) });
     }
     if ((m = p.match(/^\/api\/admin\/orders\/([^/]+)\/status$/)) && method === 'PUT') {
       if (!STATUSES.includes(body.status)) return err(400, 'Unknown status.');
@@ -501,7 +532,26 @@ async function handle(method, fullPath, body, token) {
         if (/ORDER_CANCELLED/.test(r.error.message)) return err(400, 'Cancelled orders cannot be reopened. Place a new order instead.');
         must(r);
       }
-      return ok({ order: orderOut(must(await db().from('orders').select('*').eq('id', m[1]).single())) });
+      const after = must(await db().from('orders').select('*').eq('id', m[1]).single());
+      if (body.status === 'cancelled' && after.sr_order_id && sr().enabled()) await sr().cancel(after);
+      return ok({ order: adminOrderOut(await getOrderRow(m[1])) });
+    }
+    // ---- Shiprocket actions on one order
+    if ((m = p.match(/^\/api\/admin\/orders\/([^/]+)\/shiprocket\/(push|ship|couriers|track)$/))) {
+      if (!sr().enabled()) return err(400, 'Shiprocket is not connected. Add SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD in Vercel.');
+      const o = await getOrderRow(m[1]);
+      if (!o) return err(404, 'Order not found.');
+      if (o.status === 'cancelled') return err(400, 'This order is cancelled.');
+      if (o.payment_status === 'awaiting_payment' || o.payment_status === 'payment_cancelled') return err(400, 'This order has not been paid yet.');
+      try {
+        if (m[2] === 'push' && method === 'POST') return ok({ order: adminOrderOut(await sr().push(o)) });
+        if (m[2] === 'ship' && method === 'POST') return ok({ order: adminOrderOut(await sr().ship(o, parseInt(body.courierId, 10) || null)) });
+        if (m[2] === 'couriers' && method === 'GET') return ok({ couriers: await sr().couriers(o) });
+        if (m[2] === 'track' && method === 'POST') return ok({ order: adminOrderOut(await sr().refresh(o)) });
+      } catch (e) {
+        console.error('shiprocket', e.message);
+        return err(502, e.expose ? e.message : 'Shiprocket did not respond. Try again in a moment.');
+      }
     }
     if (p === '/api/admin/products' && method === 'GET') return ok({ products: must(await db().from('products').select('*').order('created_at')).map(productOut) });
     if (p === '/api/admin/products' && method === 'POST') {
@@ -563,7 +613,7 @@ async function handle(method, fullPath, body, token) {
     if ((m = p.match(/^\/api\/admin\/messages\/([^/]+)$/)) && method === 'DELETE') {
       must(await db().from('messages').delete().eq('id', m[1])); return ok({ ok: true });
     }
-    if (p === '/api/admin/settings' && method === 'GET') return ok({ settings: await getSettings() });
+    if (p === '/api/admin/settings' && method === 'GET') return ok({ settings: Object.assign(await getSettings(), { shiprocket: Object.assign(await sr().settings(), { connected: sr().enabled() }) }) });
     if (p === '/api/admin/settings' && method === 'PUT') {
       const cur = await getSettings(); const b = body || {};
       if (b.store) ['name', 'tagline', 'email', 'phone', 'address', 'gstin', 'hours'].forEach((k) => { if (b.store[k] !== undefined) cur.store[k] = str(b.store[k], 300); });
@@ -578,8 +628,10 @@ async function handle(method, fullPath, body, token) {
         if (!(tr >= 0 && tr <= 100)) return err(400, 'Tax rate must be between 0 and 100.');
         cur.tax = { rate: tr, label: str(b.tax.label || 'GST', 30), note: str(b.tax.note, 300) };
       }
-      must(await db().from('settings').upsert({ id: 1, store: cur.store, shipping: cur.shipping, tax: cur.tax, updated_at: new Date().toISOString() }));
-      return ok({ settings: await getSettings() });
+      const row = { id: 1, store: cur.store, shipping: cur.shipping, tax: cur.tax, updated_at: new Date().toISOString() };
+      if (b.shiprocket) row.shiprocket = sr().cleanSettings(b.shiprocket);
+      must(await db().from('settings').upsert(row));
+      return ok({ settings: Object.assign(await getSettings(), { shiprocket: Object.assign(await sr().settings(), { connected: sr().enabled() }) }) });
     }
     if (p === '/api/admin/policies' && method === 'GET') return ok({ policies: await policyList(true) });
     if ((m = p.match(/^\/api\/admin\/policies\/([a-z]+)$/)) && method === 'PUT') {
@@ -597,4 +649,4 @@ async function heartbeat(source) {
   return must(await db().rpc('app_heartbeat', { p_source: source || 'cron' }));
 }
 
-module.exports = { handle, heartbeat, sweepUnpaid, razorpayWebhook, rzpEnabled, STATUSES };
+module.exports = { handle, heartbeat, sweepUnpaid, razorpayWebhook, rzpEnabled, shiprocket: sr, STATUSES };
