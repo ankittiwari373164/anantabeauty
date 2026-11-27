@@ -49,8 +49,43 @@ function must({ data, error }) {
 }
 
 const { createShiprocket } = require('./shiprocket');
+const mailer = require('./mailer');
 let _sr = null;
-const sr = () => _sr || (_sr = createShiprocket({ db, must, getSettings }));
+const sr = () => _sr || (_sr = createShiprocket({ db, must, getSettings, onStatus: (id, st) => (st === 'shipped' ? shippedEmail(id) : null) }));
+
+// ---------- order emails (Hostinger SMTP). Each email is "claimed" first so it is never sent twice.
+async function claim(id, col) {
+  const r = await db().from('orders').update({ [col]: new Date().toISOString() }).eq('id', id).is(col, null).select('*');
+  return (r.data && r.data[0]) || null;
+}
+async function unclaim(id, col) { await db().from('orders').update({ [col]: null }).eq('id', id); }
+function ownerAddresses(store) {
+  return String(store.notifyEmail || store.email || process.env.SMTP_USER || '').split(/[,;\s]+/).filter(isEmail).slice(0, 5);
+}
+async function orderEmails(id) {
+  if (!mailer.enabled()) return;
+  const { store } = await getSettings();
+  let o = await claim(id, 'confirm_emailed_at');
+  if (o) {
+    try { const m = mailer.orderConfirmation(o, store); await mailer.send(o.email, m.subject, m.html, store.email || undefined); }
+    catch (e) { console.error('confirm email', id, e.message); await unclaim(id, 'confirm_emailed_at'); }
+  }
+  o = await claim(id, 'owner_emailed_at');
+  if (o) {
+    const to = ownerAddresses(store);
+    try { const m = mailer.ownerAlert(o, store); if (to.length) await mailer.send(to.join(', '), m.subject, m.html, o.email); }
+    catch (e) { console.error('owner email', id, e.message); await unclaim(id, 'owner_emailed_at'); }
+  }
+}
+async function shippedEmail(id) {
+  if (!mailer.enabled()) return;
+  const o = await claim(id, 'shipped_emailed_at');
+  if (!o) return;
+  const { store } = await getSettings();
+  try { const m = mailer.shippedMail(o, store); await mailer.send(o.email, m.subject, m.html, store.email || undefined); }
+  catch (e) { console.error('shipped email', id, e.message); await unclaim(id, 'shipped_emailed_at'); }
+}
+const publicStore = (st) => Object.assign({}, st, { notifyEmail: undefined });
 
 function productOut(r) {
   return { id: r.id, slug: r.slug, name: r.name, category: r.category, price: num(r.price), compareAt: num(r.compare_at),
@@ -85,7 +120,7 @@ function userOut(u) {
 
 async function getSettings() {
   const r = must(await db().from('settings').select('*').eq('id', 1).maybeSingle()) || {};
-  const store = Object.assign({ name: 'Ananta Beauty', tagline: '', email: '', phone: '', address: '', gstin: '', hours: '' }, r.store || {});
+  const store = Object.assign({ name: 'Ananta Beauty', tagline: '', email: '', phone: '', address: '', gstin: '', hours: '', notifyEmail: '' }, r.store || {});
   const sh = r.shipping || {};
   const shipping = { flat: money(Number(sh.flat) >= 0 ? sh.flat : 0), freeOver: money(Number(sh.freeOver) >= 0 ? sh.freeOver : 0), note: String(sh.note || '') };
   const tx = r.tax || {};
@@ -146,13 +181,15 @@ function cleanAddress(a) {
 
 async function userFromToken(token) {
   if (!token || token.length < 20) return null;
-  const s = must(await db().from('sessions').select('user_id, expires_at').eq('token_hash', sha256(token)).maybeSingle());
+  const s = must(await db().from('sessions').select('user_id, expires_at, via, created_at').eq('token_hash', sha256(token)).maybeSingle());
   if (!s || new Date(s.expires_at) < new Date()) return null;
-  return must(await db().from('users').select('*').eq('id', s.user_id).maybeSingle());
+  const u = must(await db().from('users').select('*').eq('id', s.user_id).maybeSingle());
+  if (u) Object.defineProperty(u, '_session', { value: s, enumerable: false });
+  return u;
 }
-async function newSession(userId) {
+async function newSession(userId, via) {
   const token = randHex(32);
-  must(await db().from('sessions').insert({ token_hash: sha256(token), user_id: userId }));
+  must(await db().from('sessions').insert({ token_hash: sha256(token), user_id: userId, via: via === 'code' ? 'code' : 'password' }));
   // tidy expired sessions now and then
   if (Math.random() < 0.05) await db().from('sessions').delete().lt('expires_at', new Date().toISOString());
   return token;
@@ -234,7 +271,7 @@ async function startRazorpay(o) {
 // once an online order is paid, send it to Shiprocket (if turned on)
 async function afterPaid(id) {
   const o = await getOrderRow(id);
-  if (o && o.payment_status === 'paid' && o.status !== 'cancelled') await sr().autoPush(o);
+  if (o && o.payment_status === 'paid' && o.status !== 'cancelled') { await orderEmails(id); await sr().autoPush(o); }
 }
 // make sure a Razorpay payment is captured (accounts without auto-capture leave it "authorized")
 async function ensureCaptured(pay) {
@@ -298,7 +335,7 @@ async function handle(method, fullPath, body, token) {
   }
   if (p === '/api/config' && method === 'GET') {
     const s = await getSettings();
-    return ok({ shippingFlat: s.shipping.flat, freeShippingOver: s.shipping.freeOver, statuses: STATUSES, store: s.store, tax: { rate: s.tax.rate, label: s.tax.label }, shipping: s.shipping,
+    return ok({ shippingFlat: s.shipping.flat, freeShippingOver: s.shipping.freeOver, statuses: STATUSES, store: publicStore(s.store), tax: { rate: s.tax.rate, label: s.tax.label }, shipping: s.shipping,
       payments: { cod: true, online: rzpEnabled() }, delivery: { check: sr().enabled() } });
   }
   if (p === '/api/policies' && method === 'GET') return ok({ policies: await policyList(false) });
@@ -306,7 +343,7 @@ async function handle(method, fullPath, body, token) {
     const pol = must(await db().from('policies').select('*').eq('slug', m[1]).maybeSingle());
     if (!pol) return err(404, 'Policy not found.');
     const s = await getSettings();
-    return ok({ policy: { slug: pol.slug, title: pol.title, body: pol.body, updatedAt: pol.updated_at, status: pol.status, store: s.store } });
+    return ok({ policy: { slug: pol.slug, title: pol.title, body: pol.body, updatedAt: pol.updated_at, status: pol.status, store: publicStore(s.store) } });
   }
   if (p === '/api/products' && method === 'GET') {
     let list = must(await db().from('products').select('*').eq('active', true).order('created_at'));
@@ -368,6 +405,41 @@ async function handle(method, fullPath, body, token) {
     const u = must(await db().from('users').select('*').eq('id', uid).single());
     return ok({ token: await newSession(u.id), user: userOut(u) });
   }
+  // ---- sign in with a code sent by email (also the "forgot password" route)
+  if (p === '/api/auth/code/request' && method === 'POST') {
+    const email = str(body.email, 120).toLowerCase();
+    if (!isEmail(email)) return err(400, 'Enter a valid email.');
+    if (!mailer.enabled()) return err(503, 'Email sign-in is not set up yet. Please contact the store.');
+    const prev = must(await db().from('login_codes').select('sent_at').eq('email', email).maybeSingle());
+    if (prev && Date.now() - new Date(prev.sent_at).getTime() < 45 * 1000) return err(429, 'A code was just sent. Please wait a minute before asking again.');
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    must(await db().from('login_codes').upsert({ email, code_hash: sha256(email + ':' + code), expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(), attempts: 0, sent_at: new Date().toISOString() }));
+    const { store } = await getSettings();
+    try { const m = mailer.codeMail(code, store); await mailer.send(email, m.subject, m.html); }
+    catch (e) { console.error('code email', e.message); return err(502, 'Could not send the email right now. Please try again in a minute.'); }
+    const exists = must(await db().from('users').select('id').eq('email', email).maybeSingle());
+    return ok({ ok: true, newAccount: !exists });
+  }
+  if (p === '/api/auth/code/verify' && method === 'POST') {
+    const email = str(body.email, 120).toLowerCase(), code = String(body.code || '').replace(/\D/g, '');
+    const row = must(await db().from('login_codes').select('*').eq('email', email).maybeSingle());
+    if (!row || new Date(row.expires_at) < new Date()) return err(400, 'That code has expired. Ask for a new one.');
+    if (row.attempts >= 5) return err(429, 'Too many tries. Ask for a new code.');
+    if (!safeEqual(row.code_hash, sha256(email + ':' + code))) {
+      await db().from('login_codes').update({ attempts: row.attempts + 1 }).eq('email', email);
+      return err(400, 'That code is not right. Check the latest email and try again.');
+    }
+    await db().from('login_codes').delete().eq('email', email);
+    let u = must(await db().from('users').select('*').eq('email', email).maybeSingle());
+    let isNew = false;
+    if (!u) {
+      const name = str(body.name, 80) || email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      const id = must(await db().rpc('app_register', { p_name: name, p_email: email, p_password: randHex(24) }));
+      u = must(await db().from('users').select('*').eq('id', id).single());
+      isNew = true;
+    }
+    return ok({ token: await newSession(u.id, 'code'), user: userOut(u), isNew });
+  }
   if (p === '/api/auth/logout' && method === 'POST') {
     if (token) await db().from('sessions').delete().eq('token_hash', sha256(token));
     return ok({ ok: true });
@@ -376,7 +448,8 @@ async function handle(method, fullPath, body, token) {
     const a = await needUser(); if (a.res) return a.res;
     const u = a.user;
     const save = async (patch) => Object.assign(u, must(await db().from('users').update(patch).eq('id', u.id).select('*').single()));
-    if (p === '/api/me' && method === 'GET') return ok({ user: userOut(u) });
+    const freshCode = (u._session || {}).via === 'code' && (Date.now() - new Date((u._session || {}).created_at).getTime()) < 30 * 60 * 1000;
+    if (p === '/api/me' && method === 'GET') return ok({ user: userOut(u), canSetPasswordWithoutCurrent: freshCode });
     if (p === '/api/me' && method === 'PUT') {
       const patch = {};
       if (body.name) patch.name = str(body.name, 80);
@@ -385,8 +458,12 @@ async function handle(method, fullPath, body, token) {
       return ok({ user: userOut(u) });
     }
     if (p === '/api/me/password' && method === 'PUT') {
-      const check = must(await db().rpc('app_check_login', { p_email: u.email, p_password: String(body.current || '') }));
-      if (check !== u.id) return err(400, 'Your current password is not right.');
+      const ses = u._session || {};
+      const viaCode = ses.via === 'code' && (Date.now() - new Date(ses.created_at).getTime()) < 30 * 60 * 1000;
+      if (!viaCode || body.current) {
+        const check = must(await db().rpc('app_check_login', { p_email: u.email, p_password: String(body.current || '') }));
+        if (check !== u.id) return err(400, viaCode ? 'Your current password is not right. Leave it empty to set a new one.' : 'Your current password is not right. Forgot it? Sign out and use "Email me a sign-in code".');
+      }
       if (String(body.password || '').length < 8) return err(400, 'New password needs at least 8 characters.');
       must(await db().rpc('app_set_password', { p_user: u.id, p_password: String(body.password).slice(0, 200) }));
       await db().from('sessions').delete().eq('user_id', u.id).neq('token_hash', sha256(token));
@@ -465,7 +542,8 @@ async function handle(method, fullPath, body, token) {
         return err(502, 'Could not start the online payment. Nothing was charged. Please try again or choose pay on delivery.');
       }
     }
-    const finalRow = online ? saved : await sr().autoPush(saved);
+    if (!online) await orderEmails(saved.id);
+    const finalRow = online ? saved : await sr().autoPush(await getOrderRow(saved.id));
     return ok({ order: orderOut(finalRow), guestToken: guestToken || null, razorpay }, 201);
   }
   if ((m = p.match(/^\/api\/orders\/([^/]+)$/)) && method === 'GET') {
@@ -534,6 +612,7 @@ async function handle(method, fullPath, body, token) {
       }
       const after = must(await db().from('orders').select('*').eq('id', m[1]).single());
       if (body.status === 'cancelled' && after.sr_order_id && sr().enabled()) await sr().cancel(after);
+      if (body.status === 'shipped') await shippedEmail(after.id);
       return ok({ order: adminOrderOut(await getOrderRow(m[1])) });
     }
     // ---- Shiprocket actions on one order
@@ -616,7 +695,7 @@ async function handle(method, fullPath, body, token) {
     if (p === '/api/admin/settings' && method === 'GET') return ok({ settings: Object.assign(await getSettings(), { shiprocket: Object.assign(await sr().settings(), { connected: sr().enabled() }) }) });
     if (p === '/api/admin/settings' && method === 'PUT') {
       const cur = await getSettings(); const b = body || {};
-      if (b.store) ['name', 'tagline', 'email', 'phone', 'address', 'gstin', 'hours'].forEach((k) => { if (b.store[k] !== undefined) cur.store[k] = str(b.store[k], 300); });
+      if (b.store) ['name', 'tagline', 'email', 'phone', 'address', 'gstin', 'hours', 'notifyEmail'].forEach((k) => { if (b.store[k] !== undefined) cur.store[k] = str(b.store[k], 300); });
       if (!cur.store.name) return err(400, 'Store name cannot be empty.');
       if (b.shipping) {
         const fl = Number(b.shipping.flat), fo = Number(b.shipping.freeOver);

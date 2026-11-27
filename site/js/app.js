@@ -45,26 +45,47 @@
   }
   function setSession(token) { if (token) localStorage.setItem(KEY_TOKEN, token); else localStorage.removeItem(KEY_TOKEN); }
 
-  // ---------- sign in / create account, shown inside a page (checkout, my account)
+  // ---------- sign in / create account, shown inside a page (checkout, my account, login)
+  // Password sign-in, or a 6-digit code sent by email (no password needed; also "forgot password").
   function authGate(container, intro, onDone) {
+    var EYEHINT = '';
     container.innerHTML = '<div class="auth-wrap" style="grid-column:1/-1;padding:10px 0 60px"><div class="auth">' +
       (intro ? '<p class="muted" style="margin:0 0 18px;text-align:center">' + esc(intro) + '</p>' : '') +
       '<div class="tabs" role="tablist" aria-label="Account"><button type="button" role="tab" aria-selected="true" data-g="login">Sign in</button><button type="button" role="tab" aria-selected="false" data-g="register">Create account</button></div>' +
       '<form class="stack" data-form="login" novalidate><h2 style="font-size:1.6rem">Welcome back</h2>' +
       '<label class="l">Email<input class="field" type="email" name="email" autocomplete="email" required></label>' +
       '<label class="l">Password<input class="field" type="password" name="password" autocomplete="current-password" required></label>' +
-      '<div class="err" role="alert"></div><button class="btn" type="submit">Sign in</button></form>' +
+      '<div style="text-align:right;margin-top:-6px"><button class="linkbtn" type="button" data-code-open="forgot">Forgot password?</button></div>' +
+      '<div class="err" role="alert"></div><button class="btn" type="submit">Sign in</button>' +
+      '<div class="or-line"><span>or</span></div>' +
+      '<button class="btn ghost" type="button" data-code-open="code">Email me a sign-in code</button>' +
+      '<p class="muted" style="font-size:.82rem;margin:0;text-align:center">No password to remember: we email you a 6-digit code.</p></form>' +
       '<form class="stack" data-form="register" novalidate hidden><h2 style="font-size:1.6rem">Create your account</h2>' +
       '<label class="l">Full name<input class="field" name="name" autocomplete="name" required></label>' +
       '<label class="l">Email<input class="field" type="email" name="email" autocomplete="email" required></label>' +
       '<label class="l">Password (8+ characters)<input class="field" type="password" name="password" minlength="8" autocomplete="new-password" required></label>' +
-      '<div class="err" role="alert"></div><button class="btn" type="submit">Create account</button></form></div></div>';
-    var tabs = $$('[data-g]', container), forms = $$('form[data-form]', container);
-    tabs.forEach(function (t) { t.addEventListener('click', function () {
-      tabs.forEach(function (x) { x.setAttribute('aria-selected', x === t ? 'true' : 'false'); });
-      forms.forEach(function (fm) { fm.hidden = fm.getAttribute('data-form') !== t.getAttribute('data-g'); });
-    }); });
-    forms.forEach(function (fm) { fm.addEventListener('submit', async function (e) {
+      '<div class="err" role="alert"></div><button class="btn" type="submit">Create account</button>' +
+      '<div class="or-line"><span>or</span></div>' +
+      '<button class="btn ghost" type="button" data-code-open="code">Skip the password: email me a code</button></form>' +
+      '<form class="stack" data-form="code" novalidate hidden><h2 style="font-size:1.6rem" data-code-title>Sign in with a code</h2>' +
+      '<p class="muted" style="margin:0" data-code-help>We will email you a 6-digit code. Enter it here to sign in. No password needed.</p>' +
+      '<label class="l">Email<input class="field" type="email" name="email" autocomplete="email" required></label>' +
+      '<label class="l" data-code-name hidden>Your name<input class="field" name="name" autocomplete="name"></label>' +
+      '<label class="l" data-code-box hidden>6-digit code<input class="field" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="letter-spacing:.4em;font-size:1.2rem"></label>' +
+      '<div class="err" role="alert"></div><p class="muted" data-code-msg style="margin:0;font-size:.88rem" aria-live="polite"></p>' +
+      '<button class="btn" type="submit" data-code-btn>Send me a code</button>' +
+      '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><button class="linkbtn" type="button" data-code-back>Back to password sign-in</button><button class="linkbtn" type="button" data-code-resend hidden>Send a new code</button></div></form>' +
+      '</div></div>';
+    var tabsEl = $('.tabs', container), tabs = $$('[data-g]', container), forms = $$('form[data-form]', container);
+    function showForm(name) {
+      forms.forEach(function (fm) { fm.hidden = fm.getAttribute('data-form') !== name; });
+      tabsEl.hidden = name === 'code';
+      tabs.forEach(function (x) { x.setAttribute('aria-selected', x.getAttribute('data-g') === name ? 'true' : 'false'); });
+    }
+    tabs.forEach(function (t) { t.addEventListener('click', function () { showForm(t.getAttribute('data-g')); }); });
+    function done(r, msgOk) { setSession(r.body.token); toast(msgOk); onDone(r.body.user); }
+    // password sign-in and register
+    forms.filter(function (fm) { return fm.getAttribute('data-form') !== 'code'; }).forEach(function (fm) { fm.addEventListener('submit', async function (e) {
       e.preventDefault();
       var isReg = fm.getAttribute('data-form') === 'register', errEl = $('.err', fm), btn = $('button[type=submit]', fm);
       errEl.textContent = '';
@@ -74,10 +95,69 @@
       btn.disabled = true;
       var r = await api('POST', isReg ? '/auth/register' : '/auth/login', body);
       btn.disabled = false;
-      if (r.status !== (isReg ? 201 : 200)) { errEl.textContent = r.body.error || 'Could not sign in.'; return; }
-      setSession(r.body.token); toast(isReg ? 'Account created' : 'Signed in');
-      onDone(r.body.user);
+      if (r.status !== (isReg ? 201 : 200)) { errEl.textContent = (r.body.error || 'Could not sign in.') + (isReg ? '' : ' You can also use "Email me a sign-in code".'); return; }
+      done(r, isReg ? 'Account created' : 'Signed in');
     }); });
+    // email code
+    var cf = $('form[data-form=code]', container), stage = 'email', forgot = false;
+    function codeReset() {
+      stage = 'email'; $('[data-code-box]', cf).hidden = true; $('[data-code-name]', cf).hidden = true; $('[data-code-resend]', cf).hidden = true;
+      $('[data-code-btn]', cf).textContent = 'Send me a code'; $('[data-code-msg]', cf).textContent = ''; $('.err', cf).textContent = ''; cf.elements.code.value = '';
+    }
+    $$('[data-code-open]', container).forEach(function (b) { b.addEventListener('click', function () {
+      forgot = b.getAttribute('data-code-open') === 'forgot';
+      var src = b.closest('form'); var em = src && src.elements.email ? src.elements.email.value.trim() : '';
+      if (em) cf.elements.email.value = em;
+      $('[data-code-title]', cf).textContent = forgot ? 'Forgot your password?' : 'Sign in with a code';
+      $('[data-code-help]', cf).textContent = forgot ? 'No problem. We will email you a 6-digit code to sign in. You can then set a new password in My account > Profile.' : 'We will email you a 6-digit code. Enter it here to sign in. No password needed.';
+      codeReset(); showForm('code'); cf.elements.email.focus();
+    }); });
+    $('[data-code-back]', cf).addEventListener('click', function () { codeReset(); showForm('login'); });
+    async function sendCode() {
+      var errEl = $('.err', cf), btn = $('[data-code-btn]', cf), email = cf.elements.email.value.trim();
+      errEl.textContent = '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { errEl.textContent = 'Enter a valid email.'; return; }
+      btn.disabled = true; btn.textContent = 'Sending…';
+      var r = await api('POST', '/auth/code/request', { email: email });
+      btn.disabled = false;
+      if (r.status !== 200) { errEl.textContent = r.body.error || 'Could not send the code.'; btn.textContent = stage === 'email' ? 'Send me a code' : 'Sign in'; return; }
+      stage = 'verify';
+      $('[data-code-box]', cf).hidden = false; $('[data-code-resend]', cf).hidden = false;
+      $('[data-code-name]', cf).hidden = !r.body.newAccount;
+      $('[data-code-msg]', cf).textContent = 'Code sent to ' + email + '. Check your inbox (and spam folder).' + (r.body.newAccount ? ' A new account will be made for you.' : '');
+      btn.textContent = 'Sign in'; cf.elements.code.focus();
+    }
+    $('[data-code-resend]', cf).addEventListener('click', sendCode);
+    cf.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (stage === 'email') return sendCode();
+      var errEl = $('.err', cf), btn = $('[data-code-btn]', cf);
+      var code = cf.elements.code.value.replace(/\D/g, '');
+      if (code.length !== 6) { errEl.textContent = 'Enter the 6-digit code from the email.'; return; }
+      btn.disabled = true; errEl.textContent = '';
+      var r = await api('POST', '/auth/code/verify', { email: cf.elements.email.value.trim(), code: code, name: cf.elements.name.value.trim() });
+      btn.disabled = false;
+      if (r.status !== 200) { errEl.textContent = r.body.error || 'Could not sign in.'; return; }
+      done(r, forgot ? 'Signed in. Set a new password in My account > Profile.' : (r.body.isNew ? 'Account created' : 'Signed in'));
+    });
+    addEyes(container);
+  }
+
+  // show / hide password: adds an eye button to every password field
+  var EYE = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var EYE_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3l18 18M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.5-.6 4.9-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+  function addEyes(root) {
+    $$('input[type=password]', root || document).forEach(function (inp) {
+      if (inp.dataset.eye) return; inp.dataset.eye = '1';
+      var wrap = document.createElement('span'); wrap.className = 'pw-wrap';
+      inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'pw-eye'; b.setAttribute('aria-label', 'Show password'); b.innerHTML = EYE;
+      b.addEventListener('click', function () {
+        var show = inp.type === 'password'; inp.type = show ? 'text' : 'password';
+        b.innerHTML = show ? EYE_OFF : EYE; b.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); inp.focus();
+      });
+      wrap.appendChild(b);
+    });
   }
 
   // ---------- Razorpay checkout (online payment)
@@ -561,33 +641,14 @@
 
   // ---------- auth
   function initAuth() {
-    var tabs = $$('.auth .tabs button'), lf = $('#login-form'), rf = $('#register-form');
     var next = qs('next') || '/dashboard';
-    tabs.forEach(function (t) { t.addEventListener('click', function () {
-      tabs.forEach(function (x) { x.setAttribute('aria-selected', x === t ? 'true' : 'false'); });
-      lf.hidden = t.dataset.tab !== 'login'; rf.hidden = t.dataset.tab !== 'register';
-    }); });
-    lf.addEventListener('submit', async function (e) {
-      e.preventDefault();
-      var email = lf.elements.email.value.trim(), pw = lf.elements.password.value;
-      var err = $('#login-err'); err.textContent = '';
-      if (!email || !pw) { err.textContent = 'Enter your email and password.'; return; }
-      var r = await api('POST', '/auth/login', { email: email, password: pw });
-      if (r.status !== 200) { err.textContent = r.body.error || 'Could not sign in.'; return; }
-      setSession(r.body.token); location.href = next;
-    });
-    rf.addEventListener('submit', async function (e) {
-      e.preventDefault();
-      var err = $('#register-err'); err.textContent = '';
-      var body = { name: rf.elements.name.value.trim(), email: rf.elements.email.value.trim(), password: rf.elements.password.value };
-      var r = await api('POST', '/auth/register', body);
-      if (r.status !== 201) { err.textContent = r.body.error || 'Could not create the account.'; return; }
-      setSession(r.body.token); location.href = next;
-    });
+    if (!/^\/(?!\/)/.test(next)) next = '/' + next.replace(/^[\/\\]+/, '');   // stay on this site
     if (localStorage.getItem(KEY_TOKEN) && qs('mode') !== 'switch') {
       api('GET', '/me').then(function (m) { if (m.status === 200) location.href = next; });
     }
+    authGate($('#main'), '', function () { location.href = next; });
   }
+
 
   // ---------- dashboard
   async function renderDashboard() {
@@ -656,7 +717,8 @@
     async function profileTab() {
       var mm = await api('GET', '/me'); var u = mm.body.user;
       panel.innerHTML = '<div class="tab-panel"><h2 style="font-size:1.6rem">Profile</h2><form class="panel stack" id="prof-form" novalidate style="max-width:560px"><label class="l">Name<input class="field" name="name" value="' + esc(u.name) + '" required></label><label class="l">Phone (optional)<input class="field" name="phone" value="' + esc(u.phone) + '"></label><label class="l">Email<input class="field" value="' + esc(u.email) + '" disabled></label><div class="err" id="prof-err" role="alert"></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn small" type="submit">Save changes</button><button class="btn ghost small" type="button" id="logout">Sign out</button></div><p class="muted" style="font-size:.85rem;margin:0">Signing out clears this device\'s session only.</p></form>' +
-        '<form class="panel stack" id="pw-form" novalidate style="max-width:560px;margin-top:22px"><h3>Change password</h3><label class="l">Current password<input class="field" type="password" name="current" autocomplete="current-password" required></label><label class="l">New password (8 or more characters)<input class="field" type="password" name="password" autocomplete="new-password" minlength="8" required></label><div class="err" id="pw-err" role="alert"></div><div><button class="btn small" type="submit">Update password</button></div></form></div>';
+        '<form class="panel stack" id="pw-form" novalidate style="max-width:560px;margin-top:22px"><h3>Set or change password</h3><label class="l">' + (mm.body.canSetPasswordWithoutCurrent ? 'Current password (leave empty: you just signed in with an email code)' : 'Current password') + '<input class="field" type="password" name="current" autocomplete="current-password"></label><label class="l">New password (8 or more characters)<input class="field" type="password" name="password" autocomplete="new-password" minlength="8" required></label><div class="err" id="pw-err" role="alert"></div><div><button class="btn small" type="submit">Update password</button></div></form></div>';
+      addEyes(panel);
       $('#pw-form').addEventListener('submit', async function (e) {
         e.preventDefault(); var f = e.target; $('#pw-err').textContent = '';
         var r = await api('PUT', '/me/password', { current: f.elements.current.value, password: f.elements.password.value });
@@ -694,8 +756,13 @@
   }
 
   // ---------- boot
+  function watchPasswords() {
+    addEyes(document);
+    if ('MutationObserver' in window) new MutationObserver(function () { addEyes(document); }).observe(document.body, { childList: true, subtree: true });
+  }
   async function boot() {
     initChrome();
+    watchPasswords();
     var ready = Promise.resolve();
     window.AnantaApp.ready = ready;
     try { var cfgRes = await api('GET', '/config'); if (cfgRes.status === 200) { CFG.shipping = cfgRes.body.shipping || CFG.shipping; CFG.tax = cfgRes.body.tax || CFG.tax; CFG.store = cfgRes.body.store || CFG.store; CFG.payments = cfgRes.body.payments || CFG.payments; CFG.delivery = cfgRes.body.delivery || {}; } } catch (e) { /* defaults stay */ }

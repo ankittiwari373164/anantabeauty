@@ -38,7 +38,7 @@ const RANK = { placed: 0, packed: 1, shipped: 2, delivered: 3 };
 function phone10(p) { const d = String(p || '').replace(/\D/g, ''); return d.length > 10 ? d.slice(-10) : d; }
 const r2 = (n) => Math.round(Number(n) * 100) / 100;
 
-function createShiprocket({ db, must, getSettings }) {
+function createShiprocket({ db, must, getSettings, onStatus }) {
 
   async function settings() {
     const r = must(await db().from('settings').select('shiprocket').eq('id', 1).maybeSingle()) || {};
@@ -199,6 +199,7 @@ function createShiprocket({ db, must, getSettings }) {
     if (to && o.status !== 'cancelled' && RANK[to] > (RANK[o.status] || 0)) {
       if (to === 'delivered' && o.status !== 'shipped') must(await db().rpc('app_set_order_status', { p_id: o.id, p_status: 'shipped' }));
       must(await db().rpc('app_set_order_status', { p_id: o.id, p_status: to }));
+      if (onStatus) { try { await onStatus(o.id, to === 'delivered' ? 'shipped' : to); } catch (e) { console.error('onStatus', e.message); } }
     }
     return must(await db().from('orders').select('*').eq('id', o.id).single());
   }

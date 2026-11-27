@@ -33,6 +33,7 @@
       '<label class="l">Email<input class="field" type="email" name="email" required autocomplete="username"></label>' +
       '<label class="l">Password<input class="field" type="password" name="password" required autocomplete="current-password"></label>' +
       '<div class="err" id="a-err" role="alert">' + esc(msg || '') + '</div><button class="btn" type="submit">Sign in</button>' +
+      '<button class="linkbtn" type="button" id="a-code" style="justify-self:start">Forgot password? Email me a sign-in code</button>' +
       '<p class="muted" style="font-size:.85rem;margin:0"><a href="/">Back to the storefront</a></p></form></main>';
     $('#a-login').addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -40,6 +41,31 @@
       if (r.status !== 200) { $('#a-err').textContent = r.body.error || 'Could not sign in.'; return; }
       if (r.body.user.role !== 'admin') { $('#a-err').textContent = 'This account does not have admin access.'; return; }
       localStorage.setItem('ananta.token', r.body.token); go(TAB);
+    });
+    $('#a-code').addEventListener('click', function () { codeLogin($('#a-login').email.value.trim()); });
+  }
+  // admin sign-in with a 6-digit code sent to the admin's email
+  function codeLogin(email) {
+    root.innerHTML = '<main class="auth-wrap wrap" style="min-height:100vh"><form class="auth stack" id="a-code-f" novalidate>' +
+      '<span class="eyebrow">Store admin</span><h1 style="font-size:2rem">Sign in with a code</h1>' +
+      '<p class="muted" style="margin:0">We email a 6-digit code to your admin email.</p>' +
+      '<label class="l">Email<input class="field" type="email" name="email" required value="' + esc(email || '') + '"></label>' +
+      '<label class="l" id="a-code-box" hidden>6-digit code<input class="field" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" style="letter-spacing:.4em;font-size:1.2rem"></label>' +
+      '<div class="err" id="a-err" role="alert"></div><p class="muted" id="a-msg" style="margin:0;font-size:.88rem"></p>' +
+      '<button class="btn" type="submit" id="a-btn">Send me a code</button><button class="linkbtn" type="button" id="a-back" style="justify-self:start">Back to password sign-in</button></form></main>';
+    var f = $('#a-code-f'), sent = false;
+    $('#a-back').addEventListener('click', function () { loginView(); });
+    f.addEventListener('submit', async function (e) {
+      e.preventDefault(); $('#a-err').textContent = ''; var btn = $('#a-btn'); btn.disabled = true;
+      if (!sent) {
+        var r = await api('POST', '/auth/code/request', { email: f.email.value.trim() }); btn.disabled = false;
+        if (r.status !== 200) { $('#a-err').textContent = r.body.error || 'Could not send the code.'; return; }
+        sent = true; $('#a-code-box').hidden = false; btn.textContent = 'Sign in'; $('#a-msg').textContent = 'Code sent. Check your inbox (and spam).'; f.code.focus(); return;
+      }
+      var v = await api('POST', '/auth/code/verify', { email: f.email.value.trim(), code: f.code.value }); btn.disabled = false;
+      if (v.status !== 200) { $('#a-err').textContent = v.body.error || 'Could not sign in.'; return; }
+      if (v.body.user.role !== 'admin') { $('#a-err').textContent = 'This account does not have admin access.'; return; }
+      localStorage.setItem('ananta.token', v.body.token); toast('Signed in. You can set a new password in your profile on the storefront.'); go(TAB);
     });
   }
 
@@ -323,7 +349,8 @@
       '<label class="l">Contact phone<input class="field" name="phone" value="' + esc(st.phone) + '"></label>' +
       '<label class="l" style="grid-column:1/-1">Registered address<input class="field" name="address" value="' + esc(st.address) + '"></label>' +
       '<label class="l">GSTIN<input class="field" name="gstin" value="' + esc(st.gstin) + '" placeholder="Not set"></label>' +
-      '<label class="l">Support hours (shown on the contact page)<input class="field" name="hours" value="' + esc(st.hours) + '"></label></div>' +
+      '<label class="l">Support hours (shown on the contact page)<input class="field" name="hours" value="' + esc(st.hours) + '"></label>' +
+      '<label class="l" style="grid-column:1/-1">New-order alerts go to (one or more emails, comma separated)<input class="field" name="notifyEmail" value="' + esc(st.notifyEmail || '') + '" placeholder="' + esc(st.email || 'you@yourdomain.in') + '"></label></div>' +
       '<h3 style="margin-top:22px">Shipping</h3><div class="two">' +
       '<label class="l">Flat shipping (&#8377;)<input class="field" name="flat" type="number" min="0" step="1" value="' + esc(sh.flat) + '"></label>' +
       '<label class="l">Free shipping from (&#8377;)<input class="field" name="freeOver" type="number" min="0" step="1" value="' + esc(sh.freeOver) + '"></label>' +
@@ -345,7 +372,7 @@
       e.preventDefault();
       var f = e.target;
       var body = {
-        store: { name: f.storename.value, tagline: f.tagline.value, email: f.email.value, phone: f.phone.value, address: f.address.value, gstin: f.gstin.value, hours: f.hours.value },
+        store: { name: f.storename.value, tagline: f.tagline.value, email: f.email.value, phone: f.phone.value, address: f.address.value, gstin: f.gstin.value, hours: f.hours.value, notifyEmail: f.notifyEmail.value },
         shipping: { flat: f.flat.value, freeOver: f.freeOver.value, note: f.shipnote.value },
         tax: { rate: f.rate.value, label: f.label.value },
         shiprocket: { pickupLocation: f.srPickup.value.trim(), autoPush: f.srAuto.checked, weight: f.srWeight.value, length: f.srL.value, breadth: f.srB.value, height: f.srH.value }

@@ -553,3 +553,11 @@ table.t img{width:44px;height:44px;border-radius:10px;object-fit:cover;backgroun
   .hero .lead{margin:12px 0 18px}
 }
 [hidden]{display:none!important}
+
+/* password eye + "or" divider (v7) */
+.pw-wrap{position:relative;display:block}
+.pw-wrap .field{padding-right:48px;width:100%}
+.pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--muted);width:40px;height:40px;border-radius:50%;cursor:pointer;display:grid;place-items:center}
+.pw-eye:hover,.pw-eye:focus-visible{color:var(--berry);background:var(--blush-2)}
+.or-line{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.82rem;margin:2px 0}
+.or-line::before,.or-line::after{content:"";flex:1;height:1px;background:var(--line)}

@@ -368,3 +368,22 @@ create table if not exists public.kv (
   updated_at timestamptz not null default now()
 );
 alter table public.kv enable row level security;
+
+-- ========== Email sign-in codes and order emails (same as migration-004-email-login.sql) ==========
+-- one-time sign-in codes sent by email (stored only as a hash)
+create table if not exists public.login_codes (
+  email       text primary key,
+  code_hash   text not null,
+  expires_at  timestamptz not null,
+  attempts    int not null default 0,
+  sent_at     timestamptz not null default now()
+);
+alter table public.login_codes enable row level security;
+
+-- how a session was started ('password' or 'code'); a fresh code sign-in may set a new password
+alter table public.sessions add column if not exists via text not null default 'password';
+
+-- which emails have gone out for an order (so nothing is sent twice)
+alter table public.orders add column if not exists confirm_emailed_at timestamptz;
+alter table public.orders add column if not exists owner_emailed_at   timestamptz;
+alter table public.orders add column if not exists shipped_emailed_at timestamptz;
