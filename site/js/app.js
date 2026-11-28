@@ -532,10 +532,11 @@
     var c = getCart();
     if (!c.length) { location.href = '/cart'; return; }
     var me = null;
-    if (localStorage.getItem(KEY_TOKEN)) { var m = await api('GET', '/me'); if (m.status === 200) me = m.body.user; }
-    if (!me) { authGate(root, 'Sign in or create an account to place your order. Your bag is saved.', function () { renderCheckout(); }); return; }
     var coupon = localStorage.getItem(KEY_COUPON) || '';
-    var q = (await api('POST', '/quote', { items: c, couponCode: coupon })).body;
+    var both = await Promise.all([localStorage.getItem(KEY_TOKEN) ? api('GET', '/me') : Promise.resolve({ status: 401 }), api('POST', '/quote', { items: c, couponCode: coupon })]);
+    if (both[0].status === 200) me = both[0].body.user;
+    if (!me) { authGate(root, 'Sign in or create an account to place your order. Your bag is saved.', function () { renderCheckout(); }); return; }
+    var q = both[1].body;
     var addrs = (me && me.addresses) || [];
     var def = addrs.find(function (a) { return a.isDefault; }) || addrs[0] || {};
     var pre = function (k) { return esc(def[k] || ''); };
@@ -765,7 +766,13 @@
     watchPasswords();
     var ready = Promise.resolve();
     window.AnantaApp.ready = ready;
-    try { var cfgRes = await api('GET', '/config'); if (cfgRes.status === 200) { CFG.shipping = cfgRes.body.shipping || CFG.shipping; CFG.tax = cfgRes.body.tax || CFG.tax; CFG.store = cfgRes.body.store || CFG.store; CFG.payments = cfgRes.body.payments || CFG.payments; CFG.delivery = cfgRes.body.delivery || {}; } } catch (e) { /* defaults stay */ }
+    // store settings: use the copy saved from the last visit straight away, refresh it in the background
+    function applyCfg(b) { CFG.shipping = b.shipping || CFG.shipping; CFG.tax = b.tax || CFG.tax; CFG.store = b.store || CFG.store; CFG.payments = b.payments || CFG.payments; CFG.delivery = b.delivery || {}; }
+    var cached = null; try { cached = JSON.parse(localStorage.getItem('ananta.cfg') || 'null'); } catch (e) { cached = null; }
+    var fresh = api('GET', '/config').then(function (r) {
+      if (r.status === 200) { applyCfg(r.body); try { localStorage.setItem('ananta.cfg', JSON.stringify(r.body)); } catch (e) { /* ignore */ } fillConfig(); }
+    });
+    if (cached) applyCfg(cached); else await fresh;
     fillConfig();
     var p = document.body.dataset.page === 'admin' ? 'admin' : page();
     try {

@@ -17,6 +17,11 @@ module.exports = async (req, res) => {
     const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
     const qs = u.searchParams.toString();
     const out = await store.handle(req.method, path + (qs ? '?' + qs : ''), body || {}, token);
+    // public catalogue data can be served from Vercel's edge cache for a short time (fast pages);
+    // anything signed-in, or any change, is never cached
+    if (req.method === 'GET' && !token && out.status === 200 && /^\/api\/(config|products|categories|policies)(\/|$)/.test(path)) {
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=300');
+    }
     res.statusCode = out.status;
     res.end(JSON.stringify(out.body));
   } catch (e) {

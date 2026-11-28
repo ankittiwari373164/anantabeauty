@@ -15,11 +15,11 @@ const BASE = () => process.env.SHIPROCKET_API_BASE || 'https://apiv2.shiprocket.
 const enabled = () => !!(process.env.SHIPROCKET_EMAIL && process.env.SHIPROCKET_PASSWORD);
 const TRACK_URL = (awb) => 'https://shiprocket.co/tracking/' + encodeURIComponent(awb);
 
-const DEFAULTS = { pickupLocation: 'Primary', autoPush: true, weight: 0.5, length: 15, breadth: 10, height: 8 };
+const DEFAULTS = { pickupLocation: '', autoPush: true, weight: 0.5, length: 15, breadth: 10, height: 8 };
 function cleanSettings(s) {
   s = Object.assign({}, DEFAULTS, s || {});
   const pos = (v, d) => (Number(v) > 0 ? Math.round(Number(v) * 1000) / 1000 : d);
-  return { pickupLocation: String(s.pickupLocation || 'Primary').slice(0, 60), autoPush: s.autoPush !== false,
+  return { pickupLocation: String(s.pickupLocation || '').trim().slice(0, 60), autoPush: s.autoPush !== false,
     weight: pos(s.weight, 0.5), length: pos(s.length, 15), breadth: pos(s.breadth, 10), height: pos(s.height, 8) };
 }
 
@@ -95,7 +95,7 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
     const body = {
       order_id: o.id,
       order_date: new Date(o.created_at).toISOString().slice(0, 16).replace('T', ' '),
-      pickup_location: st.pickupLocation,
+      pickup_location: st.pickupLocation || (await primaryPickupName()) || 'Primary',
       billing_customer_name: nameParts[0] || 'Customer', billing_last_name: nameParts.slice(1).join(' ') || '',
       billing_address: a.line1, billing_address_2: a.line2 || '', billing_city: a.city, billing_pincode: a.pincode,
       billing_state: a.state, billing_country: 'India', billing_email: o.email, billing_phone: phone10(a.phone || o.phone),
@@ -106,7 +106,17 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
       length: st.length, breadth: st.breadth, height: st.height, weight: Math.max(0.05, Math.round(weight * 1000) / 1000)
     };
     try {
-      const j = await call('POST', '/orders/create/adhoc', body);
+      let j;
+      try { j = await call('POST', '/orders/create/adhoc', body); }
+      catch (e) {
+        // pickup name in Settings does not match Shiprocket: use the account's primary pickup address and remember it
+        if (!/pickup location/i.test(e.message)) throw e;
+        const right = await primaryPickupName();
+        if (!right || right === body.pickup_location) throw e;
+        body.pickup_location = right;
+        await saveSettings(Object.assign({}, st, { pickupLocation: right }));
+        j = await call('POST', '/orders/create/adhoc', body);
+      }
       if (!j.order_id) throw Object.assign(new Error('Shiprocket: ' + (j.message || 'order not created')), { expose: true });
       return await saveShip(o.id, { sr_order_id: String(j.order_id), sr_shipment_id: j.shipment_id ? String(j.shipment_id) : null,
         ship_status: j.status || 'NEW', ship_error: null });
@@ -162,13 +172,27 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
       .sort((a, b) => a.rate - b.rate).slice(0, 12);
   }
 
+  async function pickupList() {
+    const j = await call('GET', '/settings/company/pickup');
+    return (j.data && j.data.shipping_address) || [];
+  }
+  async function primaryPickupName() {
+    const locs = await pickupList();
+    const loc = locs.find((l) => Number(l.is_primary_location) === 1) || locs[0];
+    return loc ? String(loc.pickup_location || '') : '';
+  }
+  async function saveSettings(next) {
+    must(await db().from('settings').update({ shiprocket: cleanSettings(next) }).eq('id', 1));
+  }
+  // the pickup names that exist in Shiprocket (shown in admin Settings)
+  async function pickupNames() { return (await pickupList()).map((l) => String(l.pickup_location || '')).filter(Boolean); }
+
   async function pickupPincode(name) {
     const row = must(await db().from('kv').select('value, expires_at').eq('key', 'shiprocket_pickup_pin:' + name).maybeSingle());
     if (row && new Date(row.expires_at) > new Date()) return row.value;
     try {
-      const j = await call('GET', '/settings/company/pickup');
-      const locs = (j.data && j.data.shipping_address) || [];
-      const loc = locs.find((l) => l.pickup_location === name) || locs[0];
+      const locs = await pickupList();
+      const loc = locs.find((l) => l.pickup_location === name) || locs.find((l) => Number(l.is_primary_location) === 1) || locs[0];
       if (!loc) return '';
       const pin = String(loc.pin_code || '');
       must(await db().from('kv').upsert({ key: 'shiprocket_pickup_pin:' + name, value: pin, expires_at: new Date(Date.now() + 7 * 864e5).toISOString() }));
@@ -246,7 +270,7 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
     } catch (e) { console.error('shiprocket auto push', o.id, e.message); return o; }
   }
 
-  return { enabled, settings, cleanSettings, push, ship, couriers, checkPincode, refresh, refreshOpen, webhook, cancel, autoPush, TRACK_URL };
+  return { enabled, settings, cleanSettings, pickupNames, push, ship, couriers, checkPincode, refresh, refreshOpen, webhook, cancel, autoPush, TRACK_URL };
 }
 
 module.exports = { createShiprocket, cleanSettings, mapStatus, TRACK_URL };

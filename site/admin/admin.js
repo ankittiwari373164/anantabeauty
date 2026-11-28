@@ -149,7 +149,9 @@
     $$('[data-view]').forEach(function (b) { b.addEventListener('click', function () { viewOrder(b.dataset.view); }); });
   }
   async function viewOrder(id) {
-    var r = await api('GET', '/admin/orders'); var o = (r.body.orders || []).find(function (x) { return x.id === id; });
+    var o = null;
+    var r = await api('GET', '/admin/orders/' + encodeURIComponent(id));
+    if (r.status === 200) o = r.body.order;
     if (!o) return;
     openModal('<h2 id="m-title" style="font-size:1.6rem">' + esc(o.id) + ' ' + statusPill(o.status) + '</h2>' +
       '<p class="muted">' + fmtDT(o.createdAt) + ' &middot; ' + payLabel(o) + '</p>' +
@@ -176,13 +178,16 @@
     } else if (blocked) {
       h += '<p class="muted" style="margin:0">' + (o.status === 'cancelled' ? 'Cancelled orders are not shipped.' : 'Ship once the online payment is received.') + '</p>';
     } else {
-      h += (s.srOrderId ? '<p style="margin:0">In Shiprocket as order ' + esc(s.srOrderId) + '. Choose a courier and ship.</p>' : '<p style="margin:0">Not sent to Shiprocket yet.</p>') +
+      h += (s.srOrderId
+        ? '<p style="margin:0"><b style="color:var(--ok)">Sent to Shiprocket</b> (Shiprocket order ' + esc(s.srOrderId) + '). Book the courier in Shiprocket; tracking comes back here automatically.</p>' +
+          '<div class="buy-row" style="margin-top:10px"><a class="btn small" href="https://app.shiprocket.in/seller/orders/new" target="_blank" rel="noopener">Open Shiprocket orders</a></div>'
+        : '<p style="margin:0">Not sent to Shiprocket yet.</p><div class="buy-row" style="margin-top:10px"><button class="btn small" type="button" data-sr="push">Send to Shiprocket</button></div>') +
+        '<details style="margin-top:14px"><summary class="muted" style="cursor:pointer;font-size:.88rem">Book the courier from here instead (optional)</summary>' +
         '<div class="buy-row" style="margin-top:10px;flex-wrap:wrap;align-items:center">' +
         '<select class="field" id="sr-courier" style="max-width:320px"><option value="">Cheapest courier (automatic)</option></select>' +
         '<button class="linkbtn" type="button" data-sr="couriers">Show couriers and rates</button></div>' +
-        '<div class="buy-row" style="margin-top:10px;flex-wrap:wrap"><button class="btn small" type="button" data-sr="ship">Ship with Shiprocket</button>' +
-        (s.srOrderId ? '' : '<button class="btn ghost small" type="button" data-sr="push">Only send to Shiprocket</button>') + '</div>' +
-        '<p class="muted" style="font-size:.82rem;margin:8px 0 0">"Ship" assigns the courier and AWB, books the pickup and makes the label. The charge comes from your Shiprocket wallet.</p>';
+        '<div class="buy-row" style="margin-top:10px"><button class="btn ghost small" type="button" data-sr="ship">Book courier, pickup and label</button></div>' +
+        '<p class="muted" style="font-size:.82rem;margin:8px 0 0">Assigns the courier and AWB, books the pickup and makes the label. The charge comes from your Shiprocket wallet.</p></details>';
     }
     if (s.error) h += '<p style="color:var(--danger);font-size:.88rem;margin:10px 0 0">' + esc(s.error) + '</p>';
     return h + '<p class="muted" id="sr-msg" role="status" style="font-size:.88rem;margin:8px 0 0"></p></div>';
@@ -191,7 +196,7 @@
     $$('[data-sr]', document.getElementById('m-box')).forEach(function (b) {
       b.addEventListener('click', async function () {
         var act = b.getAttribute('data-sr'), msg = document.getElementById('sr-msg');
-        b.disabled = true; msg.style.color = ''; msg.textContent = { ship: 'Booking courier and pickup\u2026', push: 'Sending\u2026', couriers: 'Checking couriers\u2026', track: 'Checking tracking\u2026' }[act];
+        b.disabled = true; msg.style.color = ''; msg.textContent = { ship: 'Booking courier and pickup\u2026', push: 'Sending to Shiprocket\u2026', couriers: 'Checking couriers\u2026', track: 'Checking tracking\u2026' }[act];
         var r;
         if (act === 'couriers') r = await api('GET', '/admin/orders/' + o.id + '/shiprocket/couriers');
         else r = await api('POST', '/admin/orders/' + o.id + '/shiprocket/' + act, act === 'ship' ? { courierId: (document.getElementById('sr-courier') || {}).value || null } : {});
@@ -360,8 +365,10 @@
       '<label class="l">Label shown at checkout<input class="field" name="label" value="' + esc(tx.label) + '"></label></div>' +
       '<p class="muted" style="font-size:.85rem">Leave the rate at 0 if your prices already include tax.</p>' +
       '<h3 style="margin-top:22px">Shiprocket</h3>' +
-      '<p class="muted" style="font-size:.9rem">' + (srs.connected ? '<b style="color:var(--ok)">Connected.</b>' : '<b>Not connected.</b> Add SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD in Vercel to turn it on.') + ' The pickup location name must match one in Shiprocket &gt; Settings &gt; Pickup addresses exactly.</p>' +
-      '<div class="two"><label class="l">Pickup location name<input class="field" name="srPickup" value="' + esc(srs.pickupLocation || 'Primary') + '"></label>' +
+      '<p class="muted" style="font-size:.9rem">' + (srs.connected ? '<b style="color:var(--ok)">Connected.</b>' : '<b>Not connected.</b> Add SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD in Vercel to turn it on.') + ' New orders are sent to Shiprocket; you book the courier there.</p>' +
+      '<div class="two"><label class="l">Pickup address (from Shiprocket)' + ((srs.pickupNames || []).length
+        ? '<select class="field" name="srPickup"><option value="">Primary address (automatic)</option>' + srs.pickupNames.map(function (n) { return '<option' + (n === srs.pickupLocation ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>'
+        : '<input class="field" name="srPickup" value="' + esc(srs.pickupLocation || '') + '" placeholder="Empty = primary address">') + '</label>' +
       '<label class="l" style="display:flex;gap:8px;align-items:center;margin-top:22px"><input type="checkbox" name="srAuto"' + (srs.autoPush !== false ? ' checked' : '') + '> Send new orders to Shiprocket automatically</label>' +
       '<label class="l">Default weight per item (kg)<input class="field" name="srWeight" type="number" min="0.01" step="0.01" value="' + esc(srs.weight) + '"></label>' +
       '<label class="l">Box size L &times; B &times; H (cm)<span style="display:flex;gap:6px"><input class="field" name="srL" type="number" min="1" value="' + esc(srs.length) + '"><input class="field" name="srB" type="number" min="1" value="' + esc(srs.breadth) + '"><input class="field" name="srH" type="number" min="1" value="' + esc(srs.height) + '"></span></label></div>' +

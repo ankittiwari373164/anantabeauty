@@ -110,7 +110,7 @@ function orderOut(r) {
 // admin sees a little more about the shipment
 function adminOrderOut(r) {
   const o = orderOut(r);
-  o.shipment = Object.assign(o.shipment || {}, { srOrderId: r.sr_order_id || null, srShipmentId: r.sr_shipment_id || null, labelUrl: r.label_url || null, error: r.ship_error || null });
+  if (o.shipment || r.ship_error) o.shipment = Object.assign(o.shipment || {}, { srOrderId: r.sr_order_id || null, srShipmentId: r.sr_shipment_id || null, labelUrl: r.label_url || null, error: r.ship_error || null });
   return o;
 }
 function userOut(u) {
@@ -129,9 +129,13 @@ async function getSettings() {
 }
 
 async function quote(items, couponCode) {
-  const settings = await getSettings();
   const ids = [...new Set((items || []).map((i) => String(i.productId || '')).filter(Boolean))].slice(0, 50);
-  const rows = ids.length ? must(await db().from('products').select('*').in('id', ids).eq('active', true)) : [];
+  const code0 = couponCode ? String(couponCode).trim().toUpperCase() : '';
+  const [settings, rowsR, couponR] = await Promise.all([
+    getSettings(),
+    ids.length ? db().from('products').select('*').in('id', ids).eq('active', true) : Promise.resolve({ data: [] }),
+    code0 ? db().from('coupons').select('*').eq('code', code0).maybeSingle() : Promise.resolve({ data: null })]);
+  const rows = must(rowsR);
   const lines = []; const errors = []; let subtotal = 0;
   (items || []).slice(0, 50).forEach((it) => {
     const p = rows.find((x) => x.id === it.productId);
@@ -144,8 +148,7 @@ async function quote(items, couponCode) {
   subtotal = money(subtotal);
   let discount = 0, coupon = null, couponMessage = '';
   if (couponCode) {
-    const code = String(couponCode).trim().toUpperCase();
-    const c = must(await db().from('coupons').select('*').eq('code', code).maybeSingle());
+    const c = must(couponR);
     const today = new Date().toISOString().slice(0, 10);
     if (!c || !c.active) couponMessage = 'That code is not valid.';
     else if (c.expires_at && c.expires_at < today) couponMessage = 'That code has expired.';
@@ -181,9 +184,10 @@ function cleanAddress(a) {
 
 async function userFromToken(token) {
   if (!token || token.length < 20) return null;
-  const s = must(await db().from('sessions').select('user_id, expires_at, via, created_at').eq('token_hash', sha256(token)).maybeSingle());
+  // one round trip: the session and its user together
+  const s = must(await db().from('sessions').select('user_id, expires_at, via, created_at, users(*)').eq('token_hash', sha256(token)).maybeSingle());
   if (!s || new Date(s.expires_at) < new Date()) return null;
-  const u = must(await db().from('users').select('*').eq('id', s.user_id).maybeSingle());
+  const u = s.users || null;
   if (u) Object.defineProperty(u, '_session', { value: s, enumerable: false });
   return u;
 }
@@ -230,7 +234,12 @@ async function policyList(withBody) {
 }
 
 async function summary() {
-  const orders = must(await db().from('orders').select('*').order('created_at', { ascending: false }).limit(5000));
+  const [ordersR, productsR, custR, coupR] = await Promise.all([
+    db().from('orders').select('*').order('created_at', { ascending: false }).limit(5000),
+    db().from('products').select('id,name,stock'),
+    db().from('users').select('id', { count: 'exact', head: true }).eq('role', 'customer'),
+    db().from('coupons').select('code', { count: 'exact', head: true })]);
+  const orders = must(ordersR);
   const live = orders.filter((o) => o.status !== 'cancelled' && o.payment_status !== 'awaiting_payment');
   const revenue = money(live.reduce((s, o) => s + num(o.total), 0));
   const byStatus = {}; STATUSES.forEach((s) => { byStatus[s] = 0; });
@@ -241,9 +250,8 @@ async function summary() {
     const key = d.toISOString().slice(0, 10);
     days.push({ day: key, revenue: money(live.filter((o) => String(o.created_at).slice(0, 10) === key).reduce((s, o) => s + num(o.total), 0)) });
   }
-  const products = must(await db().from('products').select('id,name,stock'));
-  const { count: customerCount } = await db().from('users').select('id', { count: 'exact', head: true }).eq('role', 'customer');
-  const { count: couponCount } = await db().from('coupons').select('code', { count: 'exact', head: true });
+  const products = must(productsR);
+  const customerCount = custR.count, couponCount = coupR.count;
   return { revenue, orderCount: orders.length, liveOrderCount: live.length, byStatus, productCount: products.length,
     customerCount: customerCount || 0, lowStock: products.filter((p) => p.stock <= LOW_STOCK).map((p) => ({ id: p.id, name: p.name, stock: p.stock })),
     recentOrders: orders.slice(0, 6).map(adminOrderOut), revenueByDay: days, averageOrder: live.length ? money(revenue / live.length) : 0,
@@ -602,6 +610,10 @@ async function handle(method, fullPath, body, token) {
       const st = q.get('status'); if (st && st !== 'all') qy = qy.eq('status', st);
       return ok({ orders: must(await qy).map(adminOrderOut) });
     }
+    if ((m = p.match(/^\/api\/admin\/orders\/([^/]+)$/)) && method === 'GET') {
+      const o = await getOrderRow(decodeURIComponent(m[1]));
+      return o ? ok({ order: adminOrderOut(o) }) : err(404, 'Order not found.');
+    }
     if ((m = p.match(/^\/api\/admin\/orders\/([^/]+)\/status$/)) && method === 'PUT') {
       if (!STATUSES.includes(body.status)) return err(400, 'Unknown status.');
       const r = await db().rpc('app_set_order_status', { p_id: m[1], p_status: body.status });
@@ -692,7 +704,10 @@ async function handle(method, fullPath, body, token) {
     if ((m = p.match(/^\/api\/admin\/messages\/([^/]+)$/)) && method === 'DELETE') {
       must(await db().from('messages').delete().eq('id', m[1])); return ok({ ok: true });
     }
-    if (p === '/api/admin/settings' && method === 'GET') return ok({ settings: Object.assign(await getSettings(), { shiprocket: Object.assign(await sr().settings(), { connected: sr().enabled() }) }) });
+    if (p === '/api/admin/settings' && method === 'GET') {
+      const [base, srs, names] = await Promise.all([getSettings(), sr().settings(), sr().enabled() ? sr().pickupNames().catch(() => []) : Promise.resolve([])]);
+      return ok({ settings: Object.assign(base, { shiprocket: Object.assign(srs, { connected: sr().enabled(), pickupNames: names }) }) });
+    }
     if (p === '/api/admin/settings' && method === 'PUT') {
       const cur = await getSettings(); const b = body || {};
       if (b.store) ['name', 'tagline', 'email', 'phone', 'address', 'gstin', 'hours', 'notifyEmail'].forEach((k) => { if (b.store[k] !== undefined) cur.store[k] = str(b.store[k], 300); });
