@@ -21,6 +21,7 @@ function db() {
 }
 
 // ---------- helpers
+const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => Math.round(Number(n) * 100) / 100;
 const num = (n) => (n === null || n === undefined ? null : Number(n));
 const rupees = (n) => '₹' + money(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -703,6 +704,28 @@ async function handle(method, fullPath, body, token) {
     }
     if ((m = p.match(/^\/api\/admin\/messages\/([^/]+)$/)) && method === 'DELETE') {
       must(await db().from('messages').delete().eq('id', m[1])); return ok({ ok: true });
+    }
+    if (p === '/api/admin/test-email' && method === 'POST') {
+      if (!mailer.enabled()) return err(400, 'Email is not set up. Add SMTP_USER and SMTP_PASS in Vercel, then redeploy.');
+      const { store } = await getSettings();
+      const to = String(body.to || '').split(/[,;\s]+/).filter(isEmail);
+      const list = to.length ? to.slice(0, 5) : ownerAddresses(store).concat([a.user.email]).filter((x, i, arr) => arr.indexOf(x) === i);
+      if (!list.length) return err(400, 'Enter an email address to send the test to.');
+      try {
+        await mailer.send(list.join(', '), 'Test email from ' + (store.name || 'your store'),
+          '<p>This is a test email from your store. If you can read this, order emails and sign-in codes will work.</p><p style="color:#6b5560;font-size:13px">Sent ' + new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' through ' + esc(process.env.SMTP_USER || '') + '</p>');
+        return ok({ ok: true, sentTo: list });
+      } catch (e) {
+        let hint = '';
+        if (/535|Username and Password not accepted|Invalid login|auth/i.test(e.message)) hint = ' The email or password is wrong. For Gmail, SMTP_PASS must be a 16-letter App Password, not your normal password.';
+        else if (/ETIMEDOUT|ECONNECTION|ENOTFOUND|ESOCKET/i.test(e.message)) hint = ' Could not reach the mail server. Check SMTP_HOST / SMTP_PORT.';
+        return err(502, 'Sending failed: ' + e.message.slice(0, 200) + hint);
+      }
+    }
+    if (p === '/api/admin/test-shiprocket' && method === 'POST') {
+      if (!sr().enabled()) return err(400, 'Shiprocket is not connected. Add SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD in Vercel, then redeploy.');
+      try { return ok(await sr().test()); }
+      catch (e) { return err(502, e.expose ? e.message : 'Shiprocket did not respond.'); }
     }
     if (p === '/api/admin/settings' && method === 'GET') {
       const [base, srs, names] = await Promise.all([getSettings(), sr().settings(), sr().enabled() ? sr().pickupNames().catch(() => []) : Promise.resolve([])]);

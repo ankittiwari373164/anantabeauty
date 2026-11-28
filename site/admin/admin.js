@@ -356,6 +356,9 @@
       '<label class="l">GSTIN<input class="field" name="gstin" value="' + esc(st.gstin) + '" placeholder="Not set"></label>' +
       '<label class="l">Support hours (shown on the contact page)<input class="field" name="hours" value="' + esc(st.hours) + '"></label>' +
       '<label class="l" style="grid-column:1/-1">New-order alerts go to (one or more emails, comma separated)<input class="field" name="notifyEmail" value="' + esc(st.notifyEmail || '') + '" placeholder="' + esc(st.email || 'you@yourdomain.in') + '"></label></div>' +
+      '<div class="card" style="padding:14px 16px;margin-top:12px"><b>Test email</b><p class="muted" style="margin:4px 0 10px;font-size:.88rem">Sends a test message using the email settings in Vercel. Leave the box empty to send to the order-alert address and to you.</p>' +
+      '<div class="buy-row" style="flex-wrap:wrap;align-items:center;margin:0"><input class="field" id="te-to" type="email" placeholder="Send to (optional)" style="max-width:300px"><button class="btn small" type="button" id="te-btn" style="flex:0 0 auto;width:auto">Send test email</button></div>' +
+      '<p id="te-msg" role="status" style="margin:8px 0 0;font-size:.9rem"></p></div>' +
       '<h3 style="margin-top:22px">Shipping</h3><div class="two">' +
       '<label class="l">Flat shipping (&#8377;)<input class="field" name="flat" type="number" min="0" step="1" value="' + esc(sh.flat) + '"></label>' +
       '<label class="l">Free shipping from (&#8377;)<input class="field" name="freeOver" type="number" min="0" step="1" value="' + esc(sh.freeOver) + '"></label>' +
@@ -372,9 +375,24 @@
       '<label class="l" style="display:flex;gap:8px;align-items:center;margin-top:22px"><input type="checkbox" name="srAuto"' + (srs.autoPush !== false ? ' checked' : '') + '> Send new orders to Shiprocket automatically</label>' +
       '<label class="l">Default weight per item (kg)<input class="field" name="srWeight" type="number" min="0.01" step="0.01" value="' + esc(srs.weight) + '"></label>' +
       '<label class="l">Box size L &times; B &times; H (cm)<span style="display:flex;gap:6px"><input class="field" name="srL" type="number" min="1" value="' + esc(srs.length) + '"><input class="field" name="srB" type="number" min="1" value="' + esc(srs.breadth) + '"><input class="field" name="srH" type="number" min="1" value="' + esc(srs.height) + '"></span></label></div>' +
+      '<div class="buy-row" style="margin-top:12px;flex-wrap:wrap;align-items:center"><button class="btn ghost small" type="button" id="ts-btn" style="flex:0 0 auto;width:auto">Test Shiprocket connection</button><span id="ts-msg" role="status" style="font-size:.9rem"></span></div>' +
       '<div class="buy-row" style="margin-top:18px"><button class="btn" type="submit">Save settings</button></div>' +
       '<p class="muted" id="sf-msg" role="status" style="margin-top:12px"></p></form>');
     function fail(msg) { $('#sf-msg').textContent = msg; $('#sf-msg').style.color = 'var(--danger)'; }
+    $('#te-btn').addEventListener('click', async function () {
+      var b = this, m = $('#te-msg'); b.disabled = true; m.style.color = ''; m.textContent = 'Sending\u2026';
+      var r = await api('POST', '/admin/test-email', { to: $('#te-to').value.trim() }); b.disabled = false;
+      if (r.status === 200) { m.style.color = 'var(--ok)'; m.textContent = 'Sent to ' + r.body.sentTo.join(', ') + '. Check the inbox (and spam).'; }
+      else { m.style.color = 'var(--danger)'; m.textContent = r.body.error || 'Could not send.'; }
+    });
+    $('#ts-btn').addEventListener('click', async function () {
+      var b = this, m = $('#ts-msg'); b.disabled = true; m.style.color = ''; m.textContent = 'Checking\u2026';
+      var r = await api('POST', '/admin/test-shiprocket', {}); b.disabled = false;
+      if (r.status !== 200) { m.style.color = 'var(--danger)'; m.textContent = r.body.error || 'Could not connect.'; return; }
+      m.style.color = 'var(--ok)';
+      m.textContent = 'Connected. ' + (r.body.pickupNames.length ? 'Pickup addresses: ' + r.body.pickupNames.join(', ') + '.' : 'Could not read pickup addresses' + (r.body.listError ? ' (' + r.body.listError + '). Make sure the API user has the "Settings" module ticked.' : '.'));
+      if (r.body.pickupNames.length) { var f = $('#sf'); if (f.srPickup.tagName === 'INPUT' && !f.srPickup.value) f.srPickup.value = r.body.pickupNames[0]; }
+    });
     $('#sf').addEventListener('submit', async function (e) {
       e.preventDefault();
       var f = e.target;

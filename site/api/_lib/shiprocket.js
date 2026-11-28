@@ -111,8 +111,11 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
       catch (e) {
         // pickup name in Settings does not match Shiprocket: use the account's primary pickup address and remember it
         if (!/pickup location/i.test(e.message)) throw e;
-        const right = await primaryPickupName();
-        if (!right || right === body.pickup_location) throw e;
+        // Shiprocket lists the valid pickup names in its error reply; fall back to asking for the list
+        let names = namesIn(e.sr);
+        if (!names.length) { try { names = await pickupNames(); } catch (e2) { console.error('pickup list', e2.message); } }
+        const right = names.find((n) => n !== body.pickup_location) || '';
+        if (!right) throw Object.assign(new Error('Shiprocket: the pickup address name does not match. Open Admin > Settings > Shiprocket and type your pickup address name exactly as in Shiprocket > Settings > Pickup Addresses (for example: work).'), { expose: true });
         body.pickup_location = right;
         await saveSettings(Object.assign({}, st, { pickupLocation: right }));
         j = await call('POST', '/orders/create/adhoc', body);
@@ -172,6 +175,16 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
       .sort((a, b) => a.rate - b.rate).slice(0, 12);
   }
 
+  // find every "pickup_location" value anywhere in a Shiprocket reply
+  function namesIn(obj) {
+    const out = [];
+    (function walk(x) {
+      if (!x || typeof x !== 'object') return;
+      if (Array.isArray(x)) { x.forEach(walk); return; }
+      Object.keys(x).forEach((k) => { if (k === 'pickup_location' && typeof x[k] === 'string' && x[k].trim()) out.push(x[k].trim()); else walk(x[k]); });
+    })(obj);
+    return Array.from(new Set(out));
+  }
   async function pickupList() {
     const j = await call('GET', '/settings/company/pickup');
     return (j.data && j.data.shipping_address) || [];
@@ -179,13 +192,25 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
   async function primaryPickupName() {
     const locs = await pickupList();
     const loc = locs.find((l) => Number(l.is_primary_location) === 1) || locs[0];
-    return loc ? String(loc.pickup_location || '') : '';
+    return loc ? String(loc.pickup_location || '') : (namesIn({ data: locs })[0] || '');
   }
   async function saveSettings(next) {
     must(await db().from('settings').update({ shiprocket: cleanSettings(next) }).eq('id', 1));
   }
   // the pickup names that exist in Shiprocket (shown in admin Settings)
-  async function pickupNames() { return (await pickupList()).map((l) => String(l.pickup_location || '')).filter(Boolean); }
+  async function pickupNames() {
+    const j = await call('GET', '/settings/company/pickup');
+    const locs = (j.data && j.data.shipping_address) || [];
+    const prim = locs.filter((l) => Number(l.is_primary_location) === 1).map((l) => String(l.pickup_location || ''));
+    return Array.from(new Set(prim.concat(namesIn(j)))).filter(Boolean);
+  }
+  // admin "Test Shiprocket" button: can we log in, and which pickup addresses exist?
+  async function test() {
+    await token(true);
+    let names = [], listError = null;
+    try { names = await pickupNames(); } catch (e) { listError = e.message; }
+    return { ok: true, pickupNames: names, listError };
+  }
 
   async function pickupPincode(name) {
     const row = must(await db().from('kv').select('value, expires_at').eq('key', 'shiprocket_pickup_pin:' + name).maybeSingle());
@@ -270,7 +295,7 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
     } catch (e) { console.error('shiprocket auto push', o.id, e.message); return o; }
   }
 
-  return { enabled, settings, cleanSettings, pickupNames, push, ship, couriers, checkPincode, refresh, refreshOpen, webhook, cancel, autoPush, TRACK_URL };
+  return { enabled, settings, cleanSettings, pickupNames, test, push, ship, couriers, checkPincode, refresh, refreshOpen, webhook, cancel, autoPush, TRACK_URL };
 }
 
 module.exports = { createShiprocket, cleanSettings, mapStatus, TRACK_URL };
