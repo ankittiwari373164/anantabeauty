@@ -83,7 +83,7 @@
       tabs.forEach(function (x) { x.setAttribute('aria-selected', x.getAttribute('data-g') === name ? 'true' : 'false'); });
     }
     tabs.forEach(function (t) { t.addEventListener('click', function () { showForm(t.getAttribute('data-g')); }); });
-    function done(r, msgOk) { setSession(r.body.token); toast(msgOk); onDone(r.body.user); }
+    function done(r, msgOk) { setSession(r.body.token); toast(msgOk); if (msgOk === 'Account created') track('sign_up'); onDone(r.body.user); }
     // password sign-in and register
     forms.filter(function (fm) { return fm.getAttribute('data-form') !== 'code'; }).forEach(function (fm) { fm.addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -207,6 +207,8 @@
     var c = getCart(), f = c.find(function (x) { return x.productId === pid; });
     if (f) f.qty = Math.min(20, f.qty + qty); else c.push({ productId: pid, qty: qty });
     setCart(c);
+    var tp = (S.current && S.current.id === pid) ? S.current : (S.catalog || []).find(function (x) { return x.id === pid; });
+    if (tp) track('add_to_cart', [{ id: tp.id, name: tp.name, price: tp.price, qty: qty }]);
     if (isMobile()) openBagSheet(); else toast('Added to your bag');
   }
 
@@ -323,7 +325,7 @@
     var r = await api('GET', '/policies/' + encodeURIComponent(slug));
     if (r.status !== 200) { root.innerHTML = '<div class="empty">We could not find that policy. <a href="/policy?p=privacy">Read the privacy policy</a>.</div>'; return; }
     var pol = r.body.policy;
-    document.title = pol.title + ' | Ananta Beauty';
+    document.title = pol.title + ' | Ananta Beauty'; setCanonical('/policy?p=' + encodeURIComponent(pol.slug));
     $('#crumb') && ($('#crumb').textContent = pol.title);
     var paras = String(pol.body || '').split(/\n\s*\n/).map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
     root.innerHTML = '<span class="eyebrow">Policies</span><h1>' + esc(pol.title) + '</h1>' +
@@ -334,7 +336,7 @@
     var titles = { privacy: 'Privacy', terms: 'Terms', shipping: 'Shipping', returns: 'Returns', refund: 'Refunds' };
     var more = $('#policy-links');
     if (more) more.innerHTML = links.filter(function (x) { return x !== slug; }).map(function (x) { return '<a class="chip" href="/policy?p=' + x + '">' + titles[x] + '</a>'; }).join('');
-    document.title = pol.title + ' | Ananta Beauty';
+    document.title = pol.title + ' | Ananta Beauty'; setCanonical('/policy?p=' + encodeURIComponent(pol.slug));
   }
 
   // ---------- product rendering
@@ -343,8 +345,8 @@
     var out = !p.inStock;
     return '<article class="pcard reveal d' + (i % 3) + '">' +
       '<a class="thumb" href="/product?slug=' + esc(p.slug) + '" tabindex="-1" aria-hidden="true">' +
-      '<img src="' + esc(img1) + '" alt="" loading="lazy">' +
-      (img2 && img2 !== img1 ? '<img class="alt" src="' + esc(img2) + '" alt="" loading="lazy">' : '') +
+      '<img src="' + esc(img1) + '" alt="' + esc(p.name) + '" loading="lazy" decoding="async" width="600" height="600">' +
+      (img2 && img2 !== img1 ? '<img class="alt" src="' + esc(img2) + '" alt="" loading="lazy" decoding="async" width="600" height="600">' : '') +
       '<span class="badge' + (out ? ' out' : '') + '">' + (out ? 'Sold out' : esc(CATLABEL[p.category] || '')) + '</span></a>' +
       '<div class="body"><h3><a href="/product?slug=' + esc(p.slug) + '">' + esc(p.name) + '</a></h3>' +
       '<p class="short">' + esc(p.shortDesc) + '</p>' +
@@ -360,6 +362,14 @@
     var root = $('#featured');
     root.innerHTML = list.map(productCard).join('') || '<div class="empty">The range is loading. Try again in a moment.</div>';
     initReveal(root);
+  }
+
+  // keep the canonical link and share URL in step with the page shown
+  function setCanonical(path) {
+    var url = location.origin + path, l = document.querySelector('link[rel=canonical]');
+    if (!l) { l = document.createElement('link'); l.rel = 'canonical'; document.head.appendChild(l); }
+    l.href = url;
+    var og = document.querySelector('meta[property="og:url"]'); if (og) og.content = url;
   }
 
   async function renderShop() {
@@ -378,6 +388,9 @@
       initReveal(grid);
       var p = new URLSearchParams(); if (state.cat !== 'all') p.set('cat', state.cat); if (state.q) p.set('q', state.q); if (state.sort !== 'featured') p.set('sort', state.sort);
       history.replaceState(null, '', '/shop' + (p.toString() ? '?' + p.toString() : ''));
+      var CATT = { serums: 'Hair Growth Serums', sprays: 'Rosemary Water Sprays', shampoos: 'Onion Shampoos', combos: 'Hair Care Combos' };
+      setCanonical(state.cat !== 'all' && CATT[state.cat] ? '/shop?cat=' + state.cat : '/shop');
+      if (CATT[state.cat]) document.title = CATT[state.cat] + ' | Shop Ananta Beauty';
     }
     chips.forEach(function (c) { c.addEventListener('click', function () { state.cat = c.dataset.cat; chips.forEach(function (x) { x.setAttribute('aria-pressed', x === c ? 'true' : 'false'); }); load(); }); });
     q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { state.q = q.value.trim(); load(); }, 220); });
@@ -387,9 +400,13 @@
 
   async function renderProduct() {
     var slug = qs('slug'), root = $('#pd');
-    var r = await api('GET', '/products/' + encodeURIComponent(slug));
+    // the server already put this product into the page (fast first load); otherwise fetch it
+    var pre = window.__PRODUCT__;
+    var r = pre && pre.product && (pre.product.slug === slug || pre.product.id === slug) ? { status: 200, body: pre } : await api('GET', '/products/' + encodeURIComponent(slug));
     if (r.status !== 200) { root.innerHTML = '<div class="empty" style="grid-column:1/-1">We could not find that product. <a href="/shop">Back to the shop</a>.</div>'; return; }
     var p = r.body.product;
+    S.current = p;
+    track('view_item', [{ id: p.id, name: p.name, price: p.price, qty: 1 }]);
     document.title = p.name + ' | Ananta Beauty';
     $('#crumb').textContent = p.name;
     var imgs = p.images.length ? p.images : [''];
@@ -537,6 +554,7 @@
     if (both[0].status === 200) me = both[0].body.user;
     if (!me) { authGate(root, 'Sign in or create an account to place your order. Your bag is saved.', function () { renderCheckout(); }); return; }
     var q = both[1].body;
+    if (q.lines && q.lines.length) track('begin_checkout', q.lines.map(function (l) { return { id: l.productId, name: l.name, price: l.unitPrice, qty: l.qty }; }), { value: q.total });
     var addrs = (me && me.addresses) || [];
     var def = addrs.find(function (a) { return a.isDefault; }) || addrs[0] || {};
     var pre = function (k) { return esc(def[k] || ''); };
@@ -613,6 +631,13 @@
     var r = await api('GET', '/orders/' + encodeURIComponent(id) + params);
     if (r.status !== 200) { root.innerHTML = '<div class="empty">We could not find that order. <a href="/dashboard">Check My account</a> if you are signed in.</div>'; return; }
     var o = r.body.order, STAGES = ['placed', 'packed', 'shipped', 'delivered'];
+    // count each purchase once (not on reloads), and never an unpaid online order
+    if (qs('new') === '1' && o.status !== 'cancelled' && o.paymentStatus !== 'awaiting_payment') {
+      var tk = 'ananta.tracked.' + o.id, done = false;
+      try { done = !!localStorage.getItem(tk); localStorage.setItem(tk, '1'); } catch (e) { /* ignore */ }
+      if (!done) track('purchase', (o.items || []).map(function (l) { return { id: l.productId, name: l.name, price: l.unitPrice, qty: l.qty }; }),
+        { value: o.total, transactionId: o.id, shipping: o.shipping, tax: o.tax, coupon: o.coupon && o.coupon.code });
+    }
     var idx = STAGES.indexOf(o.status);
     var isNew = qs('new') === '1';
     if (isNew) $('#order-title').textContent = 'Order placed';
@@ -756,6 +781,47 @@
     $$('[data-cfg]').forEach(function (el) { var v = map[el.getAttribute('data-cfg')]; if (v) el.textContent = v; });
   }
 
+  // ---------- analytics: Google Analytics 4 + Meta Pixel (IDs are set in Admin > Settings > Marketing)
+  var TRK = { ga: false, fb: false };
+  function loadTrackers() {
+    if (document.body.dataset.page === 'admin') return;
+    var st = CFG.store || {};
+    var ga = String(st.gaId || '').trim(), px = String(st.pixelId || '').trim();
+    if (/^G-[A-Z0-9]{4,}$/i.test(ga) && !TRK.ga) {
+      TRK.ga = true;
+      var g = document.createElement('script'); g.async = true; g.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(ga); document.head.appendChild(g);
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function () { window.dataLayer.push(arguments); };
+      window.gtag('js', new Date()); window.gtag('config', ga);
+    }
+    if (/^\d{8,20}$/.test(px) && !TRK.fb) {
+      TRK.fb = true;
+      /* Meta's standard Pixel loader */
+      (function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+      window.fbq('init', px); window.fbq('track', 'PageView');
+    }
+  }
+  // items: [{ id, name, price, qty }]
+  function track(ev, items, extra) {
+    try {
+      items = items || []; extra = extra || {};
+      var value = extra.value != null ? Number(extra.value) : items.reduce(function (s, i) { return s + Number(i.price) * (i.qty || 1); }, 0);
+      value = Math.round(value * 100) / 100;
+      if (TRK.ga && window.gtag) {
+        var gp = { currency: 'INR', value: value, items: items.map(function (i) { return { item_id: i.id, item_name: i.name, price: Number(i.price), quantity: i.qty || 1 }; }) };
+        if (extra.transactionId) { gp.transaction_id = extra.transactionId; gp.shipping = extra.shipping || 0; gp.tax = extra.tax || 0; if (extra.coupon) gp.coupon = extra.coupon; }
+        window.gtag('event', ev, gp);
+      }
+      var FB = { view_item: 'ViewContent', add_to_cart: 'AddToCart', begin_checkout: 'InitiateCheckout', purchase: 'Purchase', sign_up: 'CompleteRegistration', search: 'Search' };
+      if (TRK.fb && window.fbq && FB[ev]) {
+        var fp = { currency: 'INR', value: value, content_type: 'product', content_ids: items.map(function (i) { return i.id; }),
+          contents: items.map(function (i) { return { id: i.id, quantity: i.qty || 1, item_price: Number(i.price) }; }), num_items: items.reduce(function (s, i) { return s + (i.qty || 1); }, 0) };
+        if (items.length === 1) fp.content_name = items[0].name;
+        window.fbq('track', FB[ev], fp, extra.transactionId ? { eventID: 'order-' + extra.transactionId } : undefined);
+      }
+    } catch (e) { /* analytics must never break the shop */ }
+  }
+
   // ---------- boot
   function watchPasswords() {
     addEyes(document);
@@ -770,10 +836,11 @@
     function applyCfg(b) { CFG.shipping = b.shipping || CFG.shipping; CFG.tax = b.tax || CFG.tax; CFG.store = b.store || CFG.store; CFG.payments = b.payments || CFG.payments; CFG.delivery = b.delivery || {}; }
     var cached = null; try { cached = JSON.parse(localStorage.getItem('ananta.cfg') || 'null'); } catch (e) { cached = null; }
     var fresh = api('GET', '/config').then(function (r) {
-      if (r.status === 200) { applyCfg(r.body); try { localStorage.setItem('ananta.cfg', JSON.stringify(r.body)); } catch (e) { /* ignore */ } fillConfig(); }
+      if (r.status === 200) { applyCfg(r.body); try { localStorage.setItem('ananta.cfg', JSON.stringify(r.body)); } catch (e) { /* ignore */ } fillConfig(); loadTrackers(); }
     });
     if (cached) applyCfg(cached); else await fresh;
     fillConfig();
+    loadTrackers();
     var p = document.body.dataset.page === 'admin' ? 'admin' : page();
     try {
       if (p === 'index') await renderHome();

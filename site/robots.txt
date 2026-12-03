@@ -1,0 +1,16 @@
+# Ananta Beauty
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /cart
+Disallow: /checkout
+Disallow: /order
+Disallow: /dashboard
+Disallow: /login
+Disallow: /product-page
+
+# AI assistants: a plain-text guide to the store
+# https://anantabeauty.in/llms.txt
+
+Sitemap: https://anantabeauty.in/sitemap.xml

@@ -93,7 +93,9 @@ function productOut(r) {
     shortDesc: r.short_desc, description: r.description, images: r.images || [], stock: r.stock, active: r.active,
     featured: r.featured, sourceUrl: r.source_url, weightKg: num(r.weight_kg) };
 }
-function publicProduct(r) { const p = productOut(r); p.inStock = r.stock > 0; delete p.stock; return p; }
+// storefront gets the lighter WebP copies of the built-in photos (uploaded photos stay as they are)
+const webp = (u) => (typeof u === 'string' && /^\/img\/[\w-]+\.jpe?g$/i.test(u) ? u.replace(/\.jpe?g$/i, '.webp') : u);
+function publicProduct(r) { const p = productOut(r); p.inStock = r.stock > 0; delete p.stock; p.images = (p.images || []).map(webp); return p; }
 function couponOut(r) {
   return { code: r.code, type: r.type, value: num(r.value), minOrder: num(r.min_order), expiresAt: r.expires_at,
     usageLimit: r.usage_limit, used: r.used, active: r.active, note: r.note };
@@ -733,8 +735,11 @@ async function handle(method, fullPath, body, token) {
     }
     if (p === '/api/admin/settings' && method === 'PUT') {
       const cur = await getSettings(); const b = body || {};
-      if (b.store) ['name', 'tagline', 'email', 'phone', 'address', 'gstin', 'hours', 'notifyEmail'].forEach((k) => { if (b.store[k] !== undefined) cur.store[k] = str(b.store[k], 300); });
+      if (b.store) ['name', 'tagline', 'email', 'phone', 'address', 'gstin', 'hours', 'notifyEmail', 'gaId', 'pixelId'].forEach((k) => { if (b.store[k] !== undefined) cur.store[k] = str(b.store[k], 300); });
       if (!cur.store.name) return err(400, 'Store name cannot be empty.');
+      cur.store.gaId = String(cur.store.gaId || '').trim().toUpperCase(); cur.store.pixelId = String(cur.store.pixelId || '').replace(/\D/g, '');
+      if (cur.store.gaId && !/^G-[A-Z0-9]{4,}$/.test(cur.store.gaId)) return err(400, 'Google Analytics ID should look like G-XXXXXXXXXX (Admin > Data streams in Google Analytics).');
+      if (cur.store.pixelId && !/^\d{8,20}$/.test(cur.store.pixelId)) return err(400, 'Meta Pixel ID should be the number from Meta Events Manager (15-16 digits).');
       if (b.shipping) {
         const fl = Number(b.shipping.flat), fo = Number(b.shipping.freeOver);
         if (!(fl >= 0) || !(fo >= 0)) return err(400, 'Shipping amounts must be 0 or more.');

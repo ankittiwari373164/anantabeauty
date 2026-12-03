@@ -367,6 +367,11 @@
       '<label class="l">Tax rate (%)<input class="field" name="rate" type="number" min="0" max="100" step="0.01" value="' + esc(tx.rate) + '"></label>' +
       '<label class="l">Label shown at checkout<input class="field" name="label" value="' + esc(tx.label) + '"></label></div>' +
       '<p class="muted" style="font-size:.85rem">Leave the rate at 0 if your prices already include tax.</p>' +
+      '<h3 style="margin-top:22px">Marketing and search</h3>' +
+      '<div class="two"><label class="l">Google Analytics 4 measurement ID<input class="field" name="gaId" value="' + esc(st.gaId || '') + '" placeholder="G-XXXXXXXXXX" autocomplete="off"></label>' +
+      '<label class="l">Meta (Facebook) Pixel ID<input class="field" name="pixelId" value="' + esc(st.pixelId || '') + '" placeholder="e.g. 1234567890123456" inputmode="numeric" autocomplete="off"></label></div>' +
+      '<p class="muted" style="font-size:.85rem;margin:6px 0 0">Tracks page views, product views, add to bag, checkout and purchases. Leave empty to turn off. ' +
+      'For Google Search Console, verify the domain by DNS in Hostinger and submit <b>' + esc(location.origin) + '/sitemap.xml</b>.</p>' +
       '<h3 style="margin-top:22px">Shiprocket</h3>' +
       '<p class="muted" style="font-size:.9rem">' + (srs.connected ? '<b style="color:var(--ok)">Connected.</b>' : '<b>Not connected.</b> Add SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD in Vercel to turn it on.') + ' New orders are sent to Shiprocket; you book the courier there.</p>' +
       '<div class="two"><label class="l">Pickup address (from Shiprocket)' + ((srs.pickupNames || []).length
@@ -397,7 +402,7 @@
       e.preventDefault();
       var f = e.target;
       var body = {
-        store: { name: f.storename.value, tagline: f.tagline.value, email: f.email.value, phone: f.phone.value, address: f.address.value, gstin: f.gstin.value, hours: f.hours.value, notifyEmail: f.notifyEmail.value },
+        store: { name: f.storename.value, tagline: f.tagline.value, email: f.email.value, phone: f.phone.value, address: f.address.value, gstin: f.gstin.value, hours: f.hours.value, notifyEmail: f.notifyEmail.value, gaId: f.gaId.value.trim(), pixelId: f.pixelId.value.trim() },
         shipping: { flat: f.flat.value, freeOver: f.freeOver.value, note: f.shipnote.value },
         tax: { rate: f.rate.value, label: f.label.value },
         shiprocket: { pickupLocation: f.srPickup.value.trim(), autoPush: f.srAuto.checked, weight: f.srWeight.value, length: f.srL.value, breadth: f.srB.value, height: f.srH.value }
