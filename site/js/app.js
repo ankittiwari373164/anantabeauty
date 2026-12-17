@@ -238,7 +238,7 @@
     });
     injectAppShell();
     var cur = page();
-    var map = { index: 'home', shop: 'shop', product: 'shop', cart: '', checkout: '', order: '', about: 'about', faq: 'faq', contact: 'contact', login: 'account', dashboard: 'account' };
+    var map = { index: 'home', shop: 'shop', product: 'shop', cart: '', checkout: '', order: '', about: 'about', founder: 'about', faq: 'faq', contact: 'contact', login: 'account', dashboard: 'account' };
     $$('[data-nav]').forEach(function (a) { if (map[cur] === a.getAttribute('data-nav')) a.setAttribute('aria-current', 'page'); });
     updateCartCount();
     document.addEventListener('click', function (ev) {

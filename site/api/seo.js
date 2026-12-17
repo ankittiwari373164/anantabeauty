@@ -30,6 +30,7 @@ const PAGES = [
   { path: '/', title: 'Home', freq: 'weekly', pri: '1.0' },
   { path: '/shop', title: 'Shop all products', freq: 'daily', pri: '0.9' },
   { path: '/about', title: 'Our story', freq: 'monthly', pri: '0.6' },
+  { path: '/founder', title: 'Our founder: Dr. Rakesh Ranjan, From the Lab to the Label', freq: 'monthly', pri: '0.6' },
   { path: '/faq', title: 'FAQ: shipping, payments, returns, ingredients', freq: 'monthly', pri: '0.6' },
   { path: '/contact', title: 'Contact', freq: 'yearly', pri: '0.4' }
 ];
@@ -282,7 +283,7 @@ function llms(c) {
   const rs = (n) => 'Rs. ' + Number(n).toLocaleString('en-IN');
   const lines = [
     '# ' + (s.name || BRAND), '',
-    '> ' + BRAND + ' is a herbal hair care brand from Bengaluru, India (Ananta Beauty Private Limited). It sells hair growth serums, rosemary water sprays, red onion shampoos and combo packs made with rosemary, onion, black seed and other herbal actives, free from parabens and sulphates. It ships across India with cash on delivery and online payment (UPI, cards, net banking).', '',
+    '> ' + BRAND + ' is a young, MSME-registered hair care brand from Bengaluru, India (Ananta Beauty Private Limited), founded by Dr. Rakesh Ranjan, Ph.D. in Medicinal Chemistry (Banaras Hindu University), who spent 17 years in pharmaceutical R&D before starting the brand. It sells hair growth serums, rosemary water sprays, red onion shampoos and combo packs made with rosemary, onion, black seed and other herbal actives, free from parabens and sulphates. It ships across India with cash on delivery and online payment (UPI, cards, net banking).', '',
     'Website: ' + BASE + '/', 'Shop: ' + BASE + '/shop',
     s.email ? 'Email: ' + s.email : '', s.phone ? 'Phone: ' + s.phone : '', s.address ? 'Address: ' + s.address : '',
     'Shipping: flat ' + rs(sh.flat || 0) + (Number(sh.freeOver) ? ', free on orders of ' + rs(sh.freeOver) + ' or more' : '') + '. Ships across India.',

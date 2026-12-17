@@ -566,3 +566,18 @@ table.t img{width:44px;height:44px;border-radius:10px;object-fit:cover;backgroun
 .pd-desc .desc-body ul{margin:0 0 6px;padding-left:1.2em;font-size:1.05rem;line-height:1.7;color:var(--ink-2)}
 .pd-desc .desc-body li{margin:4px 0}
 .pd-desc .desc-body li::marker{color:var(--berry, #a8325e)}
+
+/* founder sections */
+.founder-band{display:grid;grid-template-columns:minmax(220px,360px) 1fr;gap:clamp(24px,4vw,56px);align-items:center;padding-top:30px;padding-bottom:50px}
+.founder-photo{margin:0;border-radius:200px 200px 24px 24px;overflow:hidden;background:var(--blush-2);box-shadow:0 18px 40px rgba(43,26,34,.12)}
+.founder-photo img{display:block;width:100%;height:auto;aspect-ratio:560/645;object-fit:cover}
+.founder-quote{font-family:var(--serif);font-size:clamp(1.25rem,2.2vw,1.6rem);font-style:italic;color:var(--berry-deep);border-left:3px solid var(--berry);margin:18px 0;padding:4px 0 4px 18px}
+.founder-habits{padding-left:1.2em;color:var(--ink-2);line-height:1.7}
+.founder-habits li{margin:6px 0}
+.founder-split .prose ul{padding-left:1.2em;line-height:1.75;color:var(--ink-2)}
+.founder-split .prose li{margin:8px 0}
+.founder-aside{position:sticky;top:110px}
+.founder-sign{margin-top:30px;padding-top:20px;border-top:1px solid var(--line)}
+.founder-sign .sig-name{font-family:var(--serif);font-size:1.35rem;margin:0 0 4px;color:var(--ink)}
+.founder-sign p{margin:2px 0}
+@media (max-width:820px){.founder-band{grid-template-columns:1fr}.founder-band .founder-photo{max-width:320px}.founder-aside{position:static}}
