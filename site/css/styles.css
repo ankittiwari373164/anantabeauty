@@ -561,3 +561,8 @@ table.t img{width:44px;height:44px;border-radius:10px;object-fit:cover;backgroun
 .pw-eye:hover,.pw-eye:focus-visible{color:var(--berry);background:var(--blush-2)}
 .or-line{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.82rem;margin:2px 0}
 .or-line::before,.or-line::after{content:"";flex:1;height:1px;background:var(--line)}
+/* product description: headings and bullet lists */
+.pd-desc .desc-body h3{font-family:var(--serif, inherit);font-size:1.25rem;margin:26px 0 8px;color:var(--ink)}
+.pd-desc .desc-body ul{margin:0 0 6px;padding-left:1.2em;font-size:1.05rem;line-height:1.7;color:var(--ink-2)}
+.pd-desc .desc-body li{margin:4px 0}
+.pd-desc .desc-body li::marker{color:var(--berry, #a8325e)}

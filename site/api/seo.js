@@ -131,6 +131,23 @@ function card(p, i) {
 }
 const orgRef = { '@type': 'Organization', '@id': BASE + '/#org', name: BRAND, url: BASE + '/' };
 
+// product description: blank line = new paragraph, "Heading:" line = heading, "- " lines = bullet list
+function formatDesc(text) {
+  return String(text || '').replace(/\r/g, '').split(/\n\s*\n/).map((block) => {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    let out = '', items = [], para = [];
+    const flush = () => { if (items.length) { out += '<ul>' + items.map((i) => '<li>' + esc(i) + '</li>').join('') + '</ul>'; items = []; } };
+    const flushP = () => { if (para.length) { out += '<p>' + para.map(esc).join('<br>') + '</p>'; para = []; } };
+    for (const l of lines) {
+      if (/^[-\u2022]\s+/.test(l)) { flushP(); items.push(l.replace(/^[-\u2022]\s+/, '')); }
+      else if (/:$/.test(l) && l.length <= 60) { flushP(); flush(); out += '<h3>' + esc(l.slice(0, -1)) + '</h3>'; }
+      else { flush(); para.push(l); }
+    }
+    flushP(); flush();
+    return out;
+  }).join('');
+}
+
 // ---------- /products/<slug>
 async function productPage(slug) {
   let html = template('product-page.html');
@@ -183,7 +200,7 @@ async function productPage(slug) {
   html = fill(html, 'pd-desc',
     '<div class="wrap pd-desc"><span class="eyebrow">About this product</span>' +
     '<h2>' + esc(p.name) + ', <em class="serif">the description</em></h2>' +
-    '<div class="desc-body"><p>' + esc(p.description || p.shortDesc) + '</p></div>' +
+    '<div class="desc-body">' + formatDesc(p.description || p.shortDesc) + '</div>' +
     '<ul class="muted" style="margin-top:18px"><li>Brand: ' + BRAND + '</li><li>Category: ' + esc(cat) + '</li><li>Price: ' + rupees(p.price) + (p.compareAt ? ' (MRP ' + rupees(p.compareAt) + ')' : '') + '</li>' +
     '<li>Availability: ' + (p.inStock ? 'in stock' : 'out of stock') + '</li><li>Delivery: across India; see the <a href="' + policyPath('shipping') + '">shipping policy</a> and <a href="' + policyPath('returns') + '">returns policy</a></li></ul></div>');
   html = fill(html, 'related', related.map(card).join(''));

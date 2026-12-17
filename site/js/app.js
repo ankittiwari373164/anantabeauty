@@ -405,6 +405,25 @@
     load();
   }
 
+  // product description: blank line = new paragraph, "Heading:" line = heading, "- " lines = bullet list
+  function formatDesc(text) {
+    return String(text || '').replace(/\r/g, '').split(/\n\s*\n/).map(function (block) {
+      var lines = block.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+      if (!lines.length) return '';
+      var out = '', items = [];
+      function flush() { if (items.length) { out += '<ul>' + items.map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul>'; items = []; } }
+      var para = [];
+      function flushP() { if (para.length) { out += '<p>' + para.map(esc).join('<br>') + '</p>'; para = []; } }
+      lines.forEach(function (l) {
+        if (/^[-\u2022]\s+/.test(l)) { flushP(); items.push(l.replace(/^[-\u2022]\s+/, '')); }
+        else if (/:$/.test(l) && l.length <= 60) { flushP(); flush(); out += '<h3>' + esc(l.slice(0, -1)) + '</h3>'; }
+        else { flush(); para.push(l); }
+      });
+      flushP(); flush();
+      return out;
+    }).join('');
+  }
+
   async function renderProduct() {
     var slug = pathSlug() || qs('slug'), root = $('#pd');
     // the server already put this product into the page (fast first load); otherwise fetch it
@@ -435,9 +454,8 @@
     if (descEl) descEl.innerHTML =
       '<div class="wrap pd-desc"><span class="eyebrow">About this product</span>' +
       '<h2>' + esc(p.name) + ', <em class="serif">the description</em></h2>' +
-      '<div class="desc-body"><p>' + esc(p.description || p.shortDesc) + '</p></div>' +
+      '<div class="desc-body">' + formatDesc(p.description || p.shortDesc) + '</div>' +
       '<div class="acc">' +
-      '<details open><summary>Directions</summary><p>Follow the directions printed on the pack. This page does not add to them.</p></details>' +
       '<details><summary>Shipping and returns</summary><p>Shipping is a flat ' + rupees(CFG.shipping.flat) + ' on orders under ' + rupees(CFG.shipping.freeOver) + ', and free above that. ' + esc(CFG.shipping.note || '') + ' Return policy: <a href="/policies/returns">read the returns policy</a>.</p></details>' +
       '</div></div>';
     root.classList.add('pd');
