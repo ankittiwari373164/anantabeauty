@@ -421,7 +421,7 @@
       list.map(function (p) {
         return '<details class="card" style="padding:18px 22px;margin-bottom:12px"' + '' + '><summary style="cursor:pointer;font-weight:700;display:flex;justify-content:space-between;gap:12px;align-items:center"><span>' + esc(p.title) + '</span>' + statusPill(String(p.body || '').trim() ? 'published' : 'empty') + '</summary>' +
           '<form class="pf" data-slug="' + esc(p.slug) + '" style="margin-top:14px"><label class="l">Text (blank lines start a new paragraph)<textarea class="field" name="body" rows="12" style="font-family:inherit">' + esc(p.body) + '</textarea></label>' +
-          '<div class="buy-row" style="margin-top:12px"><button class="btn small" type="submit">Save ' + esc(p.title.toLowerCase()) + '</button><a class="linkbtn" href="/policy?p=' + esc(p.slug) + '" target="_blank" rel="noopener">View page</a>' + (p.updatedAt ? '<span class="muted" style="font-size:.85rem">Saved ' + fmtDT(p.updatedAt) + '</span>' : '') + '</div></form></details>';
+          '<div class="buy-row" style="margin-top:12px"><button class="btn small" type="submit">Save ' + esc(p.title.toLowerCase()) + '</button><a class="linkbtn" href="/policies/' + esc(p.slug) + '" target="_blank" rel="noopener">View page</a>' + (p.updatedAt ? '<span class="muted" style="font-size:.85rem">Saved ' + fmtDT(p.updatedAt) + '</span>' : '') + '</div></form></details>';
       }).join(''));
     $$('form.pf').forEach(function (f) {
       f.addEventListener('submit', async function (e) {

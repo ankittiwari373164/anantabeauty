@@ -3,6 +3,57 @@
     "bom1"
   ],
   "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/product",
+      "has": [
+        {
+          "type": "query",
+          "key": "slug",
+          "value": "(?<slug>.+)"
+        }
+      ],
+      "destination": "/products/:slug",
+      "permanent": true
+    },
+    {
+      "source": "/product",
+      "destination": "/shop",
+      "permanent": true
+    },
+    {
+      "source": "/product-page",
+      "destination": "/shop",
+      "permanent": true
+    },
+    {
+      "source": "/shop-page",
+      "destination": "/shop",
+      "permanent": true
+    },
+    {
+      "source": "/policy",
+      "has": [
+        {
+          "type": "query",
+          "key": "p",
+          "value": "(?<p>[a-z]+)"
+        }
+      ],
+      "destination": "/policies/:p",
+      "permanent": true
+    },
+    {
+      "source": "/policy",
+      "destination": "/policies/privacy",
+      "permanent": true
+    },
+    {
+      "source": "/index",
+      "destination": "/",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/sitemap.xml",
@@ -13,8 +64,16 @@
       "destination": "/api/seo?kind=llms"
     },
     {
-      "source": "/product",
-      "destination": "/api/seo?kind=product"
+      "source": "/products/:slug",
+      "destination": "/api/seo?kind=product&slug=:slug"
+    },
+    {
+      "source": "/policies/:slug",
+      "destination": "/api/seo?kind=policy&slug=:slug"
+    },
+    {
+      "source": "/shop",
+      "destination": "/api/seo?kind=shop"
     },
     {
       "source": "/api/seo",
@@ -46,7 +105,7 @@
   "functions": {
     "api/*.js": {
       "maxDuration": 30,
-      "includeFiles": "product-page.html"
+      "includeFiles": "{product-page.html,shop-page.html,policy.html}"
     }
   },
   "headers": [
@@ -95,7 +154,7 @@
       ]
     },
     {
-      "source": "/(admin|cart|checkout|order|dashboard|login|product-page)(.*)",
+      "source": "/(admin|cart|checkout|order|dashboard|login|product-page|shop-page)(.*)",
       "headers": [
         {
           "key": "X-Robots-Tag",

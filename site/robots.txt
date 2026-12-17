@@ -9,8 +9,9 @@ Disallow: /order
 Disallow: /dashboard
 Disallow: /login
 Disallow: /product-page
+Disallow: /shop-page
 
-# AI assistants: a plain-text guide to the store
-# https://anantabeauty.in/llms.txt
+# AI assistants are welcome; a plain-text guide to the store:
+# https://www.anantabeauty.in/llms.txt
 
-Sitemap: https://anantabeauty.in/sitemap.xml
+Sitemap: https://www.anantabeauty.in/sitemap.xml

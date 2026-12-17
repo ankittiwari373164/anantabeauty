@@ -19,7 +19,14 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function rupees(n) { return '\u20B9' + (Math.round(Number(n) * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
   function qs(name) { return new URLSearchParams(location.search).get(name) || ''; }
-  function page() { return (location.pathname.replace(/\/+$/, '').split('/').pop() || 'index').replace('.html', '') || 'index'; }
+  function page() {
+    var path = location.pathname.replace(/\/+$/, '');
+    if (/^\/products\/[^/]+$/.test(path)) return 'product';     // /products/<slug>
+    if (/^\/policies\/[^/]+$/.test(path)) return 'policy';      // /policies/<slug>
+    return (path.split('/').pop() || 'index').replace('.html', '') || 'index';
+  }
+  // the <slug> part of /products/<slug> or /policies/<slug> (old ?slug= / ?p= links still work)
+  function pathSlug() { var m = location.pathname.match(/^\/(?:products|policies)\/([^/]+)/); return m ? decodeURIComponent(m[1]) : ''; }
 
   function toast(msg) {
     var t = $('#toast'); if (!t) return;
@@ -321,11 +328,11 @@
 
   // ---------- policy pages (text is edited in Admin > Policies)
   async function renderPolicy() {
-    var root = $('#policy'), slug = qs('p') || 'privacy';
+    var root = $('#policy'), slug = pathSlug() || qs('p') || 'privacy';
     var r = await api('GET', '/policies/' + encodeURIComponent(slug));
-    if (r.status !== 200) { root.innerHTML = '<div class="empty">We could not find that policy. <a href="/policy?p=privacy">Read the privacy policy</a>.</div>'; return; }
+    if (r.status !== 200) { root.innerHTML = '<div class="empty">We could not find that policy. <a href="/policies/privacy">Read the privacy policy</a>.</div>'; return; }
     var pol = r.body.policy;
-    document.title = pol.title + ' | Ananta Beauty'; setCanonical('/policy?p=' + encodeURIComponent(pol.slug));
+    document.title = pol.title + ' | Ananta Beauty'; setCanonical('/policies/' + encodeURIComponent(pol.slug));
     $('#crumb') && ($('#crumb').textContent = pol.title);
     var paras = String(pol.body || '').split(/\n\s*\n/).map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('');
     root.innerHTML = '<span class="eyebrow">Policies</span><h1>' + esc(pol.title) + '</h1>' +
@@ -335,8 +342,8 @@
     var links = ['privacy', 'terms', 'shipping', 'returns', 'refund'];
     var titles = { privacy: 'Privacy', terms: 'Terms', shipping: 'Shipping', returns: 'Returns', refund: 'Refunds' };
     var more = $('#policy-links');
-    if (more) more.innerHTML = links.filter(function (x) { return x !== slug; }).map(function (x) { return '<a class="chip" href="/policy?p=' + x + '">' + titles[x] + '</a>'; }).join('');
-    document.title = pol.title + ' | Ananta Beauty'; setCanonical('/policy?p=' + encodeURIComponent(pol.slug));
+    if (more) more.innerHTML = links.filter(function (x) { return x !== slug; }).map(function (x) { return '<a class="chip" href="/policies/' + x + '">' + titles[x] + '</a>'; }).join('');
+    document.title = pol.title + ' | Ananta Beauty'; setCanonical('/policies/' + encodeURIComponent(pol.slug));
   }
 
   // ---------- product rendering
@@ -344,11 +351,11 @@
     var img1 = p.images[0] || '', img2 = p.images[1] || '';
     var out = !p.inStock;
     return '<article class="pcard reveal d' + (i % 3) + '">' +
-      '<a class="thumb" href="/product?slug=' + esc(p.slug) + '" tabindex="-1" aria-hidden="true">' +
+      '<a class="thumb" href="/products/' + esc(p.slug) + '" tabindex="-1" aria-hidden="true">' +
       '<img src="' + esc(img1) + '" alt="' + esc(p.name) + '" loading="lazy" decoding="async" width="600" height="600">' +
       (img2 && img2 !== img1 ? '<img class="alt" src="' + esc(img2) + '" alt="" loading="lazy" decoding="async" width="600" height="600">' : '') +
       '<span class="badge' + (out ? ' out' : '') + '">' + (out ? 'Sold out' : esc(CATLABEL[p.category] || '')) + '</span></a>' +
-      '<div class="body"><h3><a href="/product?slug=' + esc(p.slug) + '">' + esc(p.name) + '</a></h3>' +
+      '<div class="body"><h3><a href="/products/' + esc(p.slug) + '">' + esc(p.name) + '</a></h3>' +
       '<p class="short">' + esc(p.shortDesc) + '</p>' +
       '<div class="row"><div class="price">' + rupees(p.price) + (p.compareAt ? ' <s>' + rupees(p.compareAt) + '</s>' : '') + '</div>' +
       '<button class="add-quick" type="button" data-add="' + esc(p.id) + '"' + (out ? ' disabled' : '') + '>' + (out ? 'Sold out' : 'Add to bag') + '</button></div></div></article>';
@@ -388,9 +395,9 @@
       initReveal(grid);
       var p = new URLSearchParams(); if (state.cat !== 'all') p.set('cat', state.cat); if (state.q) p.set('q', state.q); if (state.sort !== 'featured') p.set('sort', state.sort);
       history.replaceState(null, '', '/shop' + (p.toString() ? '?' + p.toString() : ''));
-      var CATT = { serums: 'Hair Growth Serums', sprays: 'Rosemary Water Sprays', shampoos: 'Onion Shampoos', combos: 'Hair Care Combos' };
-      setCanonical(state.cat !== 'all' && CATT[state.cat] ? '/shop?cat=' + state.cat : '/shop');
-      if (CATT[state.cat]) document.title = CATT[state.cat] + ' | Shop Ananta Beauty';
+      var CATT = { serums: 'Hair Growth Serums for Hair Fall | Ananta Beauty', sprays: 'Rosemary Water Spray for Hair Growth | Ananta Beauty', shampoos: 'Red Onion & Black Seed Shampoo | Ananta Beauty', combos: 'Hair Care Combos and Value Packs | Ananta Beauty' };
+      setCanonical(state.cat !== 'all' && CATT[state.cat] && !state.q ? '/shop?cat=' + state.cat : '/shop');
+      document.title = CATT[state.cat] || 'Shop Hair Serums, Rosemary Spray, Onion Shampoo';
     }
     chips.forEach(function (c) { c.addEventListener('click', function () { state.cat = c.dataset.cat; chips.forEach(function (x) { x.setAttribute('aria-pressed', x === c ? 'true' : 'false'); }); load(); }); });
     q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { state.q = q.value.trim(); load(); }, 220); });
@@ -399,7 +406,7 @@
   }
 
   async function renderProduct() {
-    var slug = qs('slug'), root = $('#pd');
+    var slug = pathSlug() || qs('slug'), root = $('#pd');
     // the server already put this product into the page (fast first load); otherwise fetch it
     var pre = window.__PRODUCT__;
     var r = pre && pre.product && (pre.product.slug === slug || pre.product.id === slug) ? { status: 200, body: pre } : await api('GET', '/products/' + encodeURIComponent(slug));
@@ -407,7 +414,7 @@
     var p = r.body.product;
     S.current = p;
     track('view_item', [{ id: p.id, name: p.name, price: p.price, qty: 1 }]);
-    document.title = p.name + ' | Ananta Beauty';
+    if (!pre) document.title = p.name + ' | Ananta Beauty';   // the server already set a search-friendly title
     $('#crumb').textContent = p.name;
     var imgs = p.images.length ? p.images : [''];
     var qty = 1;
@@ -431,7 +438,7 @@
       '<div class="desc-body"><p>' + esc(p.description || p.shortDesc) + '</p></div>' +
       '<div class="acc">' +
       '<details open><summary>Directions</summary><p>Follow the directions printed on the pack. This page does not add to them.</p></details>' +
-      '<details><summary>Shipping and returns</summary><p>Shipping is a flat ' + rupees(CFG.shipping.flat) + ' on orders under ' + rupees(CFG.shipping.freeOver) + ', and free above that. ' + esc(CFG.shipping.note || '') + ' Return policy: <a href="/policy?p=returns">read the returns policy</a>.</p></details>' +
+      '<details><summary>Shipping and returns</summary><p>Shipping is a flat ' + rupees(CFG.shipping.flat) + ' on orders under ' + rupees(CFG.shipping.freeOver) + ', and free above that. ' + esc(CFG.shipping.note || '') + ' Return policy: <a href="/policies/returns">read the returns policy</a>.</p></details>' +
       '</div></div>';
     root.classList.add('pd');
     // gallery
@@ -466,7 +473,7 @@
       });
     }
     $('#wish', root).addEventListener('click', async function () {
-      if (!localStorage.getItem(KEY_TOKEN)) { location.href = '/login?next=' + encodeURIComponent(location.pathname.split('/').pop() + location.search); return; }
+      if (!localStorage.getItem(KEY_TOKEN)) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); return; }
       var w = await api('POST', '/me/wishlist', { productId: p.id });
       toast(w.status === 200 ? 'Saved to your wishlist' : (w.body.error || 'Could not save that right now'));
     });
@@ -477,7 +484,7 @@
 
   // ---------- cart + checkout
   function lineHtml(l) {
-    return '<div class="line"><img src="' + esc(l.image) + '" alt=""><div><h3><a href="/product?slug=' + esc(l.slug) + '">' + esc(l.name) + '</a></h3>' +
+    return '<div class="line"><img src="' + esc(l.image) + '" alt=""><div><h3><a href="/products/' + esc(l.slug) + '">' + esc(l.name) + '</a></h3>' +
       '<div class="sub">' + rupees(l.unitPrice) + ' each' + (l.inStock ? '' : ' &middot; <span style="color:var(--danger)">not enough stock, please lower the quantity</span>') + '</div></div>' +
       '<div class="right"><strong>' + rupees(l.lineTotal) + '</strong><div class="qty" role="group" aria-label="Quantity for ' + esc(l.name) + '"><button type="button" data-dec="' + esc(l.productId) + '" aria-label="One less">&minus;</button><output>' + l.qty + '</output><button type="button" data-inc="' + esc(l.productId) + '" aria-label="One more">+</button></div>' +
       '<button class="linkbtn" type="button" data-rm="' + esc(l.productId) + '">Remove</button></div></div>';
@@ -576,7 +583,7 @@
       '<label class="pay-opt"><input type="radio" name="pay" value="cod"' + (CFG.payments.online ? '' : ' checked') + '><span><b>Pay on delivery</b><small>Pay the courier in cash or UPI when the order arrives.</small></span></label>' +
       '<div class="err" role="alert" id="checkout-err"></div>' +
       '<button class="btn" type="submit" id="place"' + (q.lines.some(function (l) { return !l.inStock; }) ? ' disabled' : '') + '>Place order &middot; ' + rupees(q.total) + '</button>' +
-      '<p class="muted" style="font-size:.85rem;margin:0">By placing the order you agree to our <a href="/policy?p=terms">terms</a> and <a href="/policy?p=returns">returns policy</a>.</p>' +
+      '<p class="muted" style="font-size:.85rem;margin:0">By placing the order you agree to our <a href="/policies/terms">terms</a> and <a href="/policies/returns">returns policy</a>.</p>' +
       '</form>' +
       '<aside class="panel summary" style="position:sticky;top:110px"><h2 style="font-size:1.5rem">Your order</h2>' +
       q.lines.map(function (l) { return '<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><img src="' + esc(l.image) + '" alt="" style="width:52px;height:52px;border-radius:12px;object-fit:cover;background:var(--blush-2)"><div style="flex:1;font-size:.92rem"><b>' + esc(l.name) + '</b><div class="muted">Qty ' + l.qty + '</div></div><strong>' + rupees(l.lineTotal) + '</strong></div>'; }).join('') +
