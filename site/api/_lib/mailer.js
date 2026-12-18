@@ -47,7 +47,9 @@ function addressBlock(a) {
   a = a || {};
   return esc(a.name) + '<br>' + esc(a.line1) + (a.line2 ? ', ' + esc(a.line2) : '') + '<br>' + esc(a.city) + ', ' + esc(a.state) + ' ' + esc(a.pincode) + '<br>' + esc(a.phone);
 }
-const payText = (o) => o.payment_method === 'cod' ? 'Pay on delivery (cash or UPI) &middot; ' + rs(o.total) + ' to pay the courier' : (o.payment_status === 'paid' ? 'Paid online' : 'Online payment');
+const payText = (o) => o.payment_method === 'cod' && o.payment_status === 'advance_paid'
+  ? rs(o.advance_amount) + ' advance paid online &middot; ' + rs(Number(o.total) - Number(o.advance_amount)) + ' to pay the courier (cash or UPI)'
+  : o.payment_method === 'cod' ? 'Pay on delivery (cash or UPI) &middot; ' + rs(o.total) + ' to pay the courier' : (o.payment_status === 'paid' ? 'Paid online' : 'Online payment');
 const btn = (href, text) => href ? '<p style="margin:20px 0 0"><a href="' + href + '" style="background:#a8325e;color:#fff;text-decoration:none;padding:12px 20px;border-radius:99px;display:inline-block;font-weight:bold">' + text + '</a></p>' : '';
 
 async function send(to, subject, html, replyTo) {
@@ -70,17 +72,17 @@ function orderConfirmation(o, store) {
   return { subject: 'Order ' + o.id + ' confirmed - ' + (store.name || 'Ananta Beauty'), html: layout(store.name, 'Order confirmed', inner) };
 }
 function ownerAlert(o, store) {
-  const inner = '<p style="font-size:16px"><b>' + rs(o.total) + '</b> &middot; ' + (o.payment_method === 'cod' ? 'Cash on delivery' : 'Paid online') + '</p>' +
+  const inner = '<p style="font-size:16px"><b>' + rs(o.total) + '</b> &middot; ' + (o.payment_method === 'cod' ? 'Cash on delivery' + (o.payment_status === 'advance_paid' ? ' (' + rs(o.advance_amount) + ' advance paid, collect ' + rs(Number(o.total) - Number(o.advance_amount)) + ')' : '') : 'Paid online') + '</p>' +
     '<p style="font-size:14px"><b>' + esc(o.customer_name) + '</b><br>' + esc(o.email) + '<br>' + addressBlock(o.address) + '</p>' + itemsTable(o) +
     (o.notes ? '<p style="font-size:14px"><b>Customer note:</b> ' + esc(o.notes) + '</p>' : '') +
     btn(site() ? site() + '/admin/' : '', 'Open the admin');
-  return { subject: 'New order ' + o.id + ' - ' + rs(o.total) + (o.payment_method === 'cod' ? ' (COD)' : ' (Paid)'), html: layout(store.name, 'New order received', inner) };
+  return { subject: 'New order ' + o.id + ' - ' + rs(o.total) + (o.payment_method === 'cod' ? (o.payment_status === 'advance_paid' ? ' (COD, advance paid)' : ' (COD)') : ' (Paid)'), html: layout(store.name, 'New order received', inner) };
 }
 function shippedMail(o, store) {
   const track = o.awb_code ? 'https://shiprocket.co/tracking/' + encodeURIComponent(o.awb_code) : '';
   const inner = '<p>Good news, ' + esc(String(o.customer_name || '').split(' ')[0]) + ': order <b>' + esc(o.id) + '</b> is on its way.</p>' +
     (o.awb_code ? '<p style="font-size:14px">Courier: <b>' + esc(o.courier_name || 'Courier') + '</b><br>Tracking number (AWB): <b>' + esc(o.awb_code) + '</b></p>' : '') +
-    (o.payment_method === 'cod' ? '<p style="font-size:14px">Please keep ' + rs(o.total) + ' ready (cash or UPI) for the courier.</p>' : '') +
+    (o.payment_method === 'cod' ? '<p style="font-size:14px">Please keep ' + rs(Number(o.total) - (o.payment_status === 'advance_paid' ? Number(o.advance_amount) || 0 : 0)) + ' ready (cash or UPI) for the courier.</p>' : '') +
     btn(track || (site() ? site() + '/order?id=' + encodeURIComponent(o.id) : ''), track ? 'Track your parcel' : 'View your order');
   return { subject: 'Your order ' + o.id + ' has shipped', html: layout(store.name, 'Your order has shipped', inner) };
 }

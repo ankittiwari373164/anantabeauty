@@ -45,7 +45,7 @@ function pageTitle(name) {
 // meta descriptions: 120-158 characters, cut at a word
 function metaDesc(parts) {
   let out = '';
-  parts = parts.concat(['Herbal hair care from Bengaluru, delivered across India.', 'Free shipping on bigger orders.']);
+  parts = parts.concat(['Herbal hair care from Bengaluru, delivered across India.', 'Free delivery on every order.']);
   for (const p of parts.map(clean).filter(Boolean)) {
     if (out.length >= 120) break;
     const next = out ? out + ' ' + p : p;
@@ -162,7 +162,7 @@ async function productPage(slug) {
   const url = BASE + productPath(p);
   const cat = CATS[p.category] || 'Hair care';
   const title = pageTitle(p.name);
-  const desc = metaDesc([p.name + ' by ' + BRAND + '.', p.shortDesc, 'Price ' + rupees(p.price) + (p.compareAt ? ' (MRP ' + rupees(p.compareAt) + ')' : '') + '.', 'Cash on delivery and UPI across India.']);
+  const desc = metaDesc([p.name + ' by ' + BRAND + '.', p.shortDesc, 'Price ' + rupees(p.price) + (p.compareAt ? ' (MRP ' + rupees(p.compareAt) + ')' : '') + '.', 'Free delivery and cash on delivery across India.']);
   const imgs = (p.images || []).map(abs);
   const image = abs(jpg((p.images || [])[0] || '/img/brand_1.jpg'));
   const ld = { '@context': 'https://schema.org', '@graph': [
@@ -197,7 +197,7 @@ async function productPage(slug) {
     '<h1 style="margin-top:14px">' + esc(p.name) + '</h1>' +
     '<div class="price">' + rupees(p.price) + (p.compareAt ? ' <s>' + rupees(p.compareAt) + '</s>' : '') + '</div>' +
     '<p class="short">' + esc(p.shortDesc) + '</p>' +
-    '<p class="muted">' + (p.inStock ? 'In stock. Ships across India, cash on delivery or pay online.' : 'Sold out for now.') + '</p></div>');
+    '<p class="muted">' + (p.inStock ? 'In stock. Free delivery across India; pay online or cash on delivery.' : 'Sold out for now.') + '</p></div>');
   html = fill(html, 'pd-desc',
     '<div class="wrap pd-desc"><span class="eyebrow">About this product</span>' +
     '<h2>' + esc(p.name) + ', <em class="serif">the description</em></h2>' +
@@ -286,8 +286,8 @@ function llms(c) {
     '> ' + BRAND + ' is a young, MSME-registered hair care brand from Bengaluru, India (Ananta Beauty Private Limited), founded by Dr. Rakesh Ranjan, Ph.D. in Medicinal Chemistry (Banaras Hindu University), who spent 17 years in pharmaceutical R&D before starting the brand. It sells hair growth serums, rosemary water sprays, red onion shampoos and combo packs made with rosemary, onion, black seed and other herbal actives, free from parabens and sulphates. It ships across India with cash on delivery and online payment (UPI, cards, net banking).', '',
     'Website: ' + BASE + '/', 'Shop: ' + BASE + '/shop',
     s.email ? 'Email: ' + s.email : '', s.phone ? 'Phone: ' + s.phone : '', s.address ? 'Address: ' + s.address : '',
-    'Shipping: flat ' + rs(sh.flat || 0) + (Number(sh.freeOver) ? ', free on orders of ' + rs(sh.freeOver) + ' or more' : '') + '. Ships across India.',
-    'Payment: online (UPI, cards, net banking via Razorpay) or cash on delivery.', ''
+    Number(sh.flat) > 0 ? 'Delivery: ' + rs(sh.flat) + (Number(sh.freeOver) ? ', free on orders of ' + rs(sh.freeOver) + ' or more' : '') + '. Ships across India.' : 'Delivery: free on every order, across India.',
+    'Payment: online in full (UPI, cards, net banking via Razorpay), or cash on delivery' + (Number(c.cfg.payments && c.cfg.payments.codAdvance) > 0 ? ' with a ' + rs(c.cfg.payments.codAdvance) + ' advance paid online and the rest on delivery.' : '.'), ''
   ];
   Object.keys(CATS).forEach((k) => {
     const list = c.products.filter((p) => p.category === k);

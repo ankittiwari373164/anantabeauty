@@ -11,7 +11,7 @@
   var REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // store settings the storefront may show (set from /api/config at boot; never gateway keys)
-  var CFG = { shipping: { flat: 49, freeOver: 499, note: '' }, store: { name: 'Ananta Beauty' }, tax: { rate: 0, label: 'Tax' }, payments: { cod: true, online: false }, delivery: {} };
+  var CFG = { shipping: { flat: 0, freeOver: 0, note: '' }, store: { name: 'Ananta Beauty' }, tax: { rate: 0, label: 'Tax' }, payments: { cod: true, online: false }, delivery: {} };
   var MOBILE_Q = '(max-width: 720px)';
   function isMobile() { return !!(window.matchMedia && window.matchMedia(MOBILE_Q).matches); }
   function $(s, r) { return (r || document).querySelector(s); }
@@ -193,7 +193,7 @@
           if (settled) return;
           var c = await api('POST', '/payments/razorpay/cancel', { orderId: orderId });
           if (c.status === 200 && c.body.paid) resolve({ paid: true, order: c.body.order });
-          else resolve({ paid: false, message: 'Payment was not completed, so nothing was charged and the order was cancelled. Your bag is still here.' });
+          else resolve({ paid: false, message: 'Payment was not completed, so nothing was charged and the order was not placed. Your bag is still here.' });
         } }
       });
       rp.on('payment.failed', function (resp) { toast((resp && resp.error && resp.error.description) || 'Payment failed. You can try again.'); });
@@ -448,7 +448,7 @@
       '<button class="btn" type="button" id="add"' + (p.inStock ? '' : ' disabled') + '>' + (p.inStock ? 'Add to bag' : 'Sold out for now') + '</button></div>' +
       '<div class="buy-row"><button class="linkbtn" type="button" id="wish">Save to wishlist</button></div></div>' +
       (CFG.delivery.check ? '<form class="coupon" id="pin-form" novalidate style="margin-top:16px"><label for="pin" style="position:absolute;left:-9999px">Delivery pincode</label><input class="field" id="pin" inputmode="numeric" maxlength="6" placeholder="Enter pincode for delivery date" autocomplete="postal-code"><button class="btn ghost small" type="submit">Check</button></form><p class="coupon-msg" id="pin-msg" aria-live="polite"></p>' : '') +
-      '<div class="perks"><div>Cash on delivery available</div><div>Pay in cash or UPI when it arrives</div><div>Ingredient list on the pack label</div></div></div>';
+      '<div class="perks"><div>Free delivery across India</div><div>Cash on delivery available</div><div>Pay online with UPI or cards</div></div></div>';
     // description and details sit full-width at the bottom of the page (Ankur's note, 10 Nov)
     var descEl = $('#pd-desc');
     if (descEl) descEl.innerHTML =
@@ -456,7 +456,7 @@
       '<h2>' + esc(p.name) + ', <em class="serif">the description</em></h2>' +
       '<div class="desc-body">' + formatDesc(p.description || p.shortDesc) + '</div>' +
       '<div class="acc">' +
-      '<details><summary>Shipping and returns</summary><p>Shipping is a flat ' + rupees(CFG.shipping.flat) + ' on orders under ' + rupees(CFG.shipping.freeOver) + ', and free above that. ' + esc(CFG.shipping.note || '') + ' Return policy: <a href="/policies/returns">read the returns policy</a>.</p></details>' +
+      '<details><summary>Shipping and returns</summary><p>' + shipText() + ' ' + esc(CFG.shipping.note || '') + ' Return policy: <a href="/policies/returns">read the returns policy</a>.</p></details>' +
       '</div></div>';
     root.classList.add('pd');
     // gallery
@@ -538,7 +538,7 @@
       '<aside class="panel summary" style="position:sticky;top:110px"><h2 style="font-size:1.5rem">Summary</h2>' +
       couponBox(coupon, msg, kind) + '<div style="height:14px"></div>' + totalsHtml(q) +
       '<a class="btn" href="/checkout" style="width:100%;margin-top:6px"' + (q.lines.some(function (l) { return !l.inStock; }) ? ' aria-disabled="true"' : '') + '>Checkout <span class="arrow" aria-hidden="true">&rarr;</span></a>' +
-      '<p class="muted" style="font-size:.85rem;margin:14px 0 0">Free shipping on ' + rupees(CFG.shipping.freeOver) + ' and above. ' + esc(CFG.shipping.note || '') + '</p></aside>';
+      '<p class="muted" style="font-size:.85rem;margin:14px 0 0">' + shipText() + ' ' + esc(CFG.shipping.note || '') + '</p></aside>';
         $('#coupon-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       var code = $('#coupon').value.trim().toUpperCase();
@@ -598,7 +598,7 @@
       '<label class="l">Note for the courier (optional)<textarea class="field" name="notes" rows="2"></textarea></label>' +
       '<h2 style="font-size:1.5rem;margin-top:8px">Payment</h2>' +
       (CFG.payments.online ? '<label class="pay-opt"><input type="radio" name="pay" value="razorpay" checked><span><b>Pay online</b><small>UPI, cards, net banking and wallets, secured by Razorpay.</small></span></label>' : '') +
-      '<label class="pay-opt"><input type="radio" name="pay" value="cod"' + (CFG.payments.online ? '' : ' checked') + '><span><b>Pay on delivery</b><small>Pay the courier in cash or UPI when the order arrives.</small></span></label>' +
+      '<label class="pay-opt"><input type="radio" name="pay" value="cod"' + (CFG.payments.online ? '' : ' checked') + '><span><b>Pay on delivery</b><small>' + (CFG.payments.codAdvance > 0 ? 'Pay ' + rupees(Math.min(CFG.payments.codAdvance, q.total)) + ' now to confirm, and the rest (' + rupees(Math.max(0, q.total - CFG.payments.codAdvance)) + ') in cash or UPI on delivery.' : 'Pay the courier in cash or UPI when the order arrives.') + '</small></span></label>' +
       '<div class="err" role="alert" id="checkout-err"></div>' +
       '<button class="btn" type="submit" id="place"' + (q.lines.some(function (l) { return !l.inStock; }) ? ' disabled' : '') + '>Place order &middot; ' + rupees(q.total) + '</button>' +
       '<p class="muted" style="font-size:.85rem;margin:0">By placing the order you agree to our <a href="/policies/terms">terms</a> and <a href="/policies/returns">returns policy</a>.</p>' +
@@ -647,7 +647,12 @@
   }
 
   function payLabel(o) {
-    if (o.paymentMethod === 'cod') return 'Pay on delivery (cash or UPI)';
+    if (o.paymentMethod === 'cod') {
+      if (o.paymentStatus === 'advance_paid') return 'Cash on delivery: ' + rupees(o.advance) + ' advance paid, ' + rupees(o.dueOnDelivery) + ' to pay on delivery';
+      if (o.paymentStatus === 'awaiting_payment') return 'Cash on delivery: ' + rupees(o.advance) + ' advance not paid yet';
+      if (o.paymentStatus === 'payment_cancelled') return 'Cash on delivery: advance not paid, order cancelled';
+      return 'Pay on delivery (cash or UPI)';
+    }
     return { paid: 'Paid online', awaiting_payment: 'Online payment pending', payment_cancelled: 'Online payment not completed', paid_needs_refund: 'Paid online (refund due)' }[o.paymentStatus] || 'Online payment';
   }
   async function renderOrder() {
@@ -676,7 +681,7 @@
       o.items.map(function (l) { return '<div class="line"><img src="' + esc(l.image) + '" alt=""><div><h3>' + esc(l.name) + '</h3><div class="sub">Qty ' + l.qty + ' &middot; ' + rupees(l.unitPrice) + ' each</div></div><strong>' + rupees(l.lineTotal) + '</strong></div>'; }).join('') +
       '<div class="summary" style="margin-top:18px;max-width:420px;margin-left:auto">' + totalsHtml(o) + '</div>' +
       '<div class="two" style="margin-top:20px"><div class="card" style="padding:20px"><b>Delivering to</b><p style="margin:6px 0 0">' + esc(o.address.name) + '<br>' + esc(o.address.line1) + (o.address.line2 ? ', ' + esc(o.address.line2) : '') + '<br>' + esc(o.address.city) + ', ' + esc(o.address.state) + ' ' + esc(o.address.pincode) + '</p></div>' +
-      '<div class="card" style="padding:20px"><b>Payment</b><p style="margin:6px 0 0">' + payLabel(o) + '</p>' + (o.paymentStatus === 'awaiting_payment' && o.status !== 'cancelled' ? '<button class="btn small" type="button" id="paynow" style="margin-top:10px">Pay ' + rupees(o.total) + ' now</button>' : '') + '<p class="muted" style="margin:6px 0 0;font-size:.88rem">Placed ' + new Date(o.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) + '</p></div></div>' +
+      '<div class="card" style="padding:20px"><b>Payment</b><p style="margin:6px 0 0">' + payLabel(o) + '</p>' + (o.paymentStatus === 'awaiting_payment' && o.status !== 'cancelled' ? '<button class="btn small" type="button" id="paynow" style="margin-top:10px">Pay ' + rupees(o.paymentMethod === 'cod' && o.advance ? o.advance : o.total) + ' now</button>' : '') + '<p class="muted" style="margin:6px 0 0;font-size:.88rem">Placed ' + new Date(o.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) + '</p></div></div>' +
       (o.shipment && o.shipment.awb ? '<div class="card" style="padding:20px;margin-top:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>Shipment</b><p style="margin:6px 0 0">' + esc(o.shipment.courier || 'Courier') + ' &middot; AWB ' + esc(o.shipment.awb) + '</p>' + (o.shipment.status ? '<p class="muted" style="margin:4px 0 0;font-size:.88rem">' + esc(o.shipment.status) + '</p>' : '') + '</div><a class="btn small" href="' + esc(o.shipment.trackUrl) + '" target="_blank" rel="noopener">Track shipment</a></div>' : '') +
       '<div style="margin-top:24px;display:flex;gap:12px;flex-wrap:wrap"><a class="btn" href="/shop">Keep shopping</a>' + (localStorage.getItem(KEY_TOKEN) ? '<a class="btn ghost" href="/dashboard">My orders</a>' : '') + '</div></div>';
     var pn = $('#paynow');
@@ -800,9 +805,15 @@
     });
   }
 
+  // one sentence about delivery charges, from Admin > Settings
+  function shipText() {
+    var sh = CFG.shipping || {};
+    if (!(Number(sh.flat) > 0)) return 'Delivery is free on every order, across India.';
+    return 'Delivery is ' + rupees(sh.flat) + (Number(sh.freeOver) > 0 ? ' on orders under ' + rupees(sh.freeOver) + ', and free above that.' : ' per order.');
+  }
   // text on static pages that comes from Admin > Settings
   function fillConfig() {
-    var map = { 'ship-flat': rupees(CFG.shipping.flat), 'ship-free': rupees(CFG.shipping.freeOver), 'ship-note': CFG.shipping.note || '', hours: (CFG.store && CFG.store.hours) || '' };
+    var map = { 'ship-text': shipText(), 'ship-flat': rupees(CFG.shipping.flat), 'ship-free': rupees(CFG.shipping.freeOver), 'ship-note': CFG.shipping.note || '', hours: (CFG.store && CFG.store.hours) || '' };
     $$('[data-cfg]').forEach(function (el) { var v = map[el.getAttribute('data-cfg')]; if (v) el.textContent = v; });
   }
 

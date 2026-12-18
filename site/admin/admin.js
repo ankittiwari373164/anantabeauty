@@ -98,7 +98,14 @@
   }
 
   function payLabel(o) {
-    if (o.paymentMethod === 'cod') return 'Pay on delivery';
+    if (o.paymentMethod === 'cod') {
+      if (o.paymentStatus === 'advance_paid' && o.status === 'cancelled') return '<b style="color:var(--danger)">Cancelled: refund the ' + rupees(o.advance) + ' advance in Razorpay</b>';
+      if (o.paymentStatus === 'advance_paid') return 'COD: ' + rupees(o.advance) + ' advance paid, <b>collect ' + rupees(o.dueOnDelivery) + '</b>' + (o.paymentId ? ' <span class="muted" style="font-size:.8rem">' + esc(o.paymentId) + '</span>' : '');
+      if (o.paymentStatus === 'awaiting_payment') return 'COD: awaiting ' + rupees(o.advance) + ' advance';
+      if (o.paymentStatus === 'payment_cancelled') return 'COD: advance not paid';
+      if (o.paymentStatus === 'paid_needs_refund') return '<b style="color:var(--danger)">COD advance paid, but order cancelled: refund ' + rupees(o.advance) + ' in Razorpay</b>';
+      return 'Pay on delivery';
+    }
     var t = { paid: 'Paid online', awaiting_payment: 'Awaiting payment', payment_cancelled: 'Payment not completed', paid_needs_refund: '<b style="color:var(--danger)">Paid, but order cancelled: refund in Razorpay</b>' }[o.paymentStatus] || 'Online';
     return t + (o.paymentId ? ' <span class="muted" style="font-size:.8rem">' + esc(o.paymentId) + '</span>' : '');
   }
@@ -362,6 +369,7 @@
       '<h3 style="margin-top:22px">Shipping</h3><div class="two">' +
       '<label class="l">Flat shipping (&#8377;)<input class="field" name="flat" type="number" min="0" step="1" value="' + esc(sh.flat) + '"></label>' +
       '<label class="l">Free shipping from (&#8377;)<input class="field" name="freeOver" type="number" min="0" step="1" value="' + esc(sh.freeOver) + '"></label>' +
+      '<label class="l">COD advance paid online (&#8377;, 0 = none)<input class="field" name="codAdvance" type="number" min="0" max="1000" step="1" value="' + esc(sh.codAdvance || 0) + '"></label>' +
       '<label class="l" style="grid-column:1/-1">Shipping note shown to customers<input class="field" name="shipnote" value="' + esc(sh.note) + '"></label></div>' +
       '<h3 style="margin-top:22px">Tax</h3><div class="two">' +
       '<label class="l">Tax rate (%)<input class="field" name="rate" type="number" min="0" max="100" step="0.01" value="' + esc(tx.rate) + '"></label>' +
@@ -403,7 +411,7 @@
       var f = e.target;
       var body = {
         store: { name: f.storename.value, tagline: f.tagline.value, email: f.email.value, phone: f.phone.value, address: f.address.value, gstin: f.gstin.value, hours: f.hours.value, notifyEmail: f.notifyEmail.value, gaId: f.gaId.value.trim(), pixelId: f.pixelId.value.trim() },
-        shipping: { flat: f.flat.value, freeOver: f.freeOver.value, note: f.shipnote.value },
+        shipping: { flat: f.flat.value, freeOver: f.freeOver.value, note: f.shipnote.value, codAdvance: f.codAdvance.value },
         tax: { rate: f.rate.value, label: f.label.value },
         shiprocket: { pickupLocation: f.srPickup.value.trim(), autoPush: f.srAuto.checked, weight: f.srWeight.value, length: f.srL.value, breadth: f.srB.value, height: f.srH.value }
       };

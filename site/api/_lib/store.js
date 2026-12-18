@@ -106,6 +106,7 @@ function orderOut(r) {
     subtotal: num(r.subtotal), discount: num(r.discount), shipping: num(r.shipping), tax: num(r.tax), total: num(r.total),
     coupon: r.coupon, paymentMethod: r.payment_method, paymentStatus: r.payment_status, notes: r.notes,
     paidAt: r.paid_at || null, paymentId: r.razorpay_payment_id || null,
+    advance: num(r.advance_amount) || 0, dueOnDelivery: r.payment_method === 'cod' ? money(num(r.total) - (r.payment_status === 'advance_paid' ? (num(r.advance_amount) || 0) : 0)) : 0,
     shipment: r.awb_code || r.sr_order_id || r.ship_status ? { courier: r.courier_name || null, awb: r.awb_code || null,
       status: r.ship_status || null, trackUrl: r.awb_code ? 'https://shiprocket.co/tracking/' + encodeURIComponent(r.awb_code) : null,
       updatedAt: r.ship_updated_at || null } : null };
@@ -125,7 +126,8 @@ async function getSettings() {
   const r = must(await db().from('settings').select('*').eq('id', 1).maybeSingle()) || {};
   const store = Object.assign({ name: 'Ananta Beauty', tagline: '', email: '', phone: '', address: '', gstin: '', hours: '', notifyEmail: '' }, r.store || {});
   const sh = r.shipping || {};
-  const shipping = { flat: money(Number(sh.flat) >= 0 ? sh.flat : 0), freeOver: money(Number(sh.freeOver) >= 0 ? sh.freeOver : 0), note: String(sh.note || '') };
+  const shipping = { flat: money(Number(sh.flat) >= 0 ? sh.flat : 0), freeOver: money(Number(sh.freeOver) >= 0 ? sh.freeOver : 0), note: String(sh.note || ''),
+    codAdvance: money(Number(sh.codAdvance) >= 0 ? sh.codAdvance : 0) };
   const tx = r.tax || {};
   const tax = { rate: Number(tx.rate) || 0, label: String(tx.label || 'GST'), note: String(tx.note || '') };
   return { store, shipping, tax };
@@ -274,15 +276,17 @@ async function uploadImage(dataUrl, name) {
 async function getOrderRow(id) { return must(await db().from('orders').select('*').eq('id', String(id || '')).maybeSingle()); }
 async function startRazorpay(o) {
   const s = await getSettings();
-  const ro = await rzp('POST', '/orders', { amount: Math.round(num(o.total) * 100), currency: 'INR', receipt: o.id, notes: { order_id: o.id } });
+  const isAdvance = o.payment_method === 'cod' && num(o.advance_amount) > 0;
+  const payNow = isAdvance ? num(o.advance_amount) : num(o.total);
+  const ro = await rzp('POST', '/orders', { amount: Math.round(payNow * 100), currency: 'INR', receipt: o.id, notes: { order_id: o.id, type: isAdvance ? 'cod_advance' : 'full' } });
   must(await db().from('orders').update({ razorpay_order_id: ro.id }).eq('id', o.id));
   return { keyId: rzpId(), orderId: ro.id, amount: ro.amount, currency: ro.currency || 'INR', name: s.store.name || 'Ananta Beauty',
-    description: 'Order ' + o.id, prefill: { name: o.customer_name, email: o.email, contact: o.phone } };
+    description: (isAdvance ? 'COD advance for order ' : 'Order ') + o.id, prefill: { name: o.customer_name, email: o.email, contact: o.phone } };
 }
 // once an online order is paid, send it to Shiprocket (if turned on)
 async function afterPaid(id) {
   const o = await getOrderRow(id);
-  if (o && o.payment_status === 'paid' && o.status !== 'cancelled') { await orderEmails(id); await sr().autoPush(o); }
+  if (o && (o.payment_status === 'paid' || o.payment_status === 'advance_paid') && o.status !== 'cancelled') { await orderEmails(id); await sr().autoPush(o); }
 }
 // make sure a Razorpay payment is captured (accounts without auto-capture leave it "authorized")
 async function ensureCaptured(pay) {
@@ -323,7 +327,7 @@ async function razorpayWebhook(ev) {
   if (!rid) return { status: 200, body: { ok: true, ignored: ev && ev.event } };
   const o = must(await db().from('orders').select('*').eq('razorpay_order_id', String(rid)).maybeSingle());
   if (!o) return { status: 200, body: { ok: true, ignored: 'unknown order' } };
-  if (o.payment_status === 'paid' || o.payment_status === 'paid_needs_refund') return { status: 200, body: { ok: true, order: o.id } };
+  if (['paid', 'advance_paid', 'paid_needs_refund'].includes(o.payment_status)) return { status: 200, body: { ok: true, order: o.id } };
   const paid = await settleFromRazorpay(o);
   return { status: 200, body: { ok: true, order: o.id, paid } };
 }
@@ -347,7 +351,7 @@ async function handle(method, fullPath, body, token) {
   if (p === '/api/config' && method === 'GET') {
     const s = await getSettings();
     return ok({ shippingFlat: s.shipping.flat, freeShippingOver: s.shipping.freeOver, statuses: STATUSES, store: publicStore(s.store), tax: { rate: s.tax.rate, label: s.tax.label }, shipping: s.shipping,
-      payments: { cod: true, online: rzpEnabled() }, delivery: { check: sr().enabled() } });
+      payments: { cod: true, online: rzpEnabled(), codAdvance: rzpEnabled() ? s.shipping.codAdvance : 0 }, delivery: { check: sr().enabled() } });
   }
   if (p === '/api/policies' && method === 'GET') return ok({ policies: await policyList(false) });
   if ((m = p.match(/^\/api\/policies\/([a-z]+)$/)) && method === 'GET') {
@@ -521,9 +525,12 @@ async function handle(method, fullPath, body, token) {
   if (p === '/api/orders' && method === 'POST') {
     const uu = await userFromToken(token);
     if (!uu) return err(401, 'Please sign in or create an account to place your order.');
-    const online = body.paymentMethod === 'razorpay';
-    if (online && !rzpEnabled()) return err(400, 'Online payment is not available right now. Please choose pay on delivery.');
+    const prepaid = body.paymentMethod === 'razorpay';
+    if (prepaid && !rzpEnabled()) return err(400, 'Online payment is not available right now. Please choose pay on delivery.');
     const qt = await quote(body.items, body.couponCode);
+    // cash on delivery: a small advance is paid online now, the rest to the courier
+    const codAdv = !prepaid && rzpEnabled() ? Math.min((await getSettings()).shipping.codAdvance, qt.total) : 0;
+    const online = prepaid || codAdv > 0;
     if (!qt.lines.length) return err(400, 'Your cart is empty.');
     if (qt.errors.length) return err(400, qt.errors[0]);
     if (body.couponCode && !qt.coupon) return err(400, qt.couponMessage || 'That code could not be applied.');
@@ -535,7 +542,7 @@ async function handle(method, fullPath, body, token) {
     const order = { customerId: uu ? uu.id : '', customerName: address.name, email, phone: address.phone, address,
       items: qt.lines.map((l) => ({ productId: l.productId, slug: l.slug, name: l.name, image: l.image, unitPrice: l.unitPrice, qty: l.qty, lineTotal: l.lineTotal })),
       subtotal: qt.subtotal, discount: qt.discount, shipping: qt.shipping, tax: qt.tax, total: qt.total, coupon: qt.coupon,
-      paymentMethod: online ? 'razorpay' : 'cod', paymentStatus: online ? 'awaiting_payment' : 'pay_on_delivery', notes: str(body.notes, 500), guestToken };
+      paymentMethod: prepaid ? 'razorpay' : 'cod', paymentStatus: online ? 'awaiting_payment' : 'pay_on_delivery', notes: str(body.notes, 500), guestToken };
     const r = await db().rpc('app_place_order', { p_order: order });
     if (r.error) {
       const sm = /STOCK\|([^|]*)\|(\d+)/.exec(r.error.message);
@@ -543,14 +550,15 @@ async function handle(method, fullPath, body, token) {
       if (/COUPON_UNAVAILABLE/.test(r.error.message)) return err(400, 'That code is no longer available.');
       must(r);
     }
-    const saved = must(await db().from('orders').select('*').eq('id', r.data).single());
+    let saved = must(await db().from('orders').select('*').eq('id', r.data).single());
+    if (codAdv > 0) saved = must(await db().from('orders').update({ advance_amount: codAdv }).eq('id', saved.id).select('*').single());
     let razorpay = null;
     if (online) {
       try { razorpay = await startRazorpay(saved); }
       catch (e) {
         console.error(e);
         await db().rpc('app_cancel_unpaid', { p_id: saved.id });
-        return err(502, 'Could not start the online payment. Nothing was charged. Please try again or choose pay on delivery.');
+        return err(502, codAdv > 0 ? 'Could not start the advance payment. Nothing was charged. Please try again in a moment.' : 'Could not start the online payment. Nothing was charged. Please try again or choose pay on delivery.');
       }
     }
     if (!online) await orderEmails(saved.id);
@@ -743,7 +751,9 @@ async function handle(method, fullPath, body, token) {
       if (b.shipping) {
         const fl = Number(b.shipping.flat), fo = Number(b.shipping.freeOver);
         if (!(fl >= 0) || !(fo >= 0)) return err(400, 'Shipping amounts must be 0 or more.');
-        cur.shipping = { flat: money(fl), freeOver: money(fo), note: str(b.shipping.note, 300) };
+        const ca = b.shipping.codAdvance === undefined ? cur.shipping.codAdvance : Number(b.shipping.codAdvance);
+        if (!(ca >= 0 && ca <= 1000)) return err(400, 'COD advance must be between 0 and 1000.');
+        cur.shipping = { flat: money(fl), freeOver: money(fo), note: str(b.shipping.note, 300), codAdvance: money(ca) };
       }
       if (b.tax) {
         const tr = Number(b.tax.rate);

@@ -92,6 +92,8 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
     const a = o.address || {};
     const nameParts = String(a.name || o.customer_name || '').trim().split(/\s+/);
     const paidOnline = o.payment_status === 'paid';
+    // COD with an advance paid online: the courier collects only the rest (shown to Shiprocket as a discount)
+    const advance = o.payment_method === 'cod' && o.payment_status === 'advance_paid' ? Number(o.advance_amount) || 0 : 0;
     const body = {
       order_id: o.id,
       order_date: new Date(o.created_at).toISOString().slice(0, 16).replace('T', ' '),
@@ -102,7 +104,7 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
       shipping_is_billing: true,
       order_items: (o.items || []).map((l) => ({ name: String(l.name).slice(0, 200), sku: l.slug || l.productId, units: l.qty, selling_price: r2(l.unitPrice * k) })),
       payment_method: paidOnline ? 'Prepaid' : 'COD',
-      shipping_charges: r2(o.shipping), total_discount: r2(Number(o.discount) * k), sub_total: r2(Number(o.subtotal) * k),
+      shipping_charges: r2(o.shipping), total_discount: r2(Number(o.discount) * k + advance), sub_total: r2(Number(o.subtotal) * k),
       length: st.length, breadth: st.breadth, height: st.height, weight: Math.max(0.05, Math.round(weight * 1000) / 1000)
     };
     try {
