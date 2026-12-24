@@ -123,7 +123,7 @@ function card(p, i) {
   return '<article class="pcard d' + (i % 3) + '">' +
     '<a class="thumb" href="' + productPath(p) + '" tabindex="-1" aria-hidden="true">' +
     '<img src="' + esc(img1) + '" alt="' + esc(p.name) + '" loading="lazy" decoding="async" width="600" height="600">' +
-    (img2 && img2 !== img1 ? '<img class="alt" src="' + esc(img2) + '" alt="" loading="lazy" decoding="async" width="600" height="600">' : '') +
+    (img2 && img2 !== img1 ? '<img class="alt" src="' + esc(img2) + '" alt="' + esc(p.name) + ', second view" loading="lazy" decoding="async" width="600" height="600">' : '') +
     '<span class="badge' + (out ? ' out' : '') + '">' + (out ? 'Sold out' : esc(CATS[p.category] || '')) + '</span></a>' +
     '<div class="body"><h3><a href="' + productPath(p) + '">' + esc(p.name) + '</a></h3>' +
     '<p class="short">' + esc(p.shortDesc) + '</p>' +
@@ -192,7 +192,7 @@ async function productPage(slug) {
   const gallery = (p.images || []).length ? (p.images || []) : [''];
   html = fill(html, 'crumb', esc(p.name));
   html = fill(html, 'pd',
-    '<div class="gallery"><div class="main">' + gallery.map((s, i) => '<img class="' + (i === 0 ? 'on' : '') + '" src="' + esc(s) + '" alt="' + esc(p.name) + ', photo ' + (i + 1) + '"' + (i === 0 ? ' fetchpriority="high"' : ' loading="lazy"') + ' width="800" height="800">').join('') + '</div></div>' +
+    '<div class="gallery"><div class="main">' + gallery.map((s, i) => '<img class="' + (i === 0 ? 'on' : '') + '" src="' + esc(s) + '" alt="' + esc(p.name) + (i ? ', photo ' + (i + 1) : ' by Ananta Beauty') + '"' + (i === 0 ? ' fetchpriority="high"' : ' loading="lazy"') + ' width="800" height="800">').join('') + '</div></div>' +
     '<div class="buy-col"><span class="pill-soft">' + esc(cat) + '</span>' +
     '<h1 style="margin-top:14px">' + esc(p.name) + '</h1>' +
     '<div class="price">' + rupees(p.price) + (p.compareAt ? ' <s>' + rupees(p.compareAt) + '</s>' : '') + '</div>' +

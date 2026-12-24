@@ -313,7 +313,7 @@
       var r = await api('POST', '/quote', { items: cart, couponCode: coupon });
       var q = r.body || {};
       var lines = (q.lines || []).map(function (l) {
-        return '<div class="sheet-line"><img src="' + esc(l.image) + '" alt=""><div><b>' + esc(l.name) + '</b><span class="muted">' + l.qty + ' &times; ' + rupees(l.unitPrice) + '</span></div><strong>' + rupees(l.lineTotal) + '</strong></div>';
+        return '<div class="sheet-line"><img src="' + esc(l.image) + '" alt="' + esc(l.name) + '"><div><b>' + esc(l.name) + '</b><span class="muted">' + l.qty + ' &times; ' + rupees(l.unitPrice) + '</span></div><strong>' + rupees(l.lineTotal) + '</strong></div>';
       }).join('');
       body.innerHTML = lines + '<div class="sheet-totals">' + totalsHtml(q) + '</div>' +
         (q.couponMessage ? '<p class="muted" style="font-size:.9rem">' + esc(q.couponMessage) + '</p>' : '') +
@@ -353,7 +353,7 @@
     return '<article class="pcard reveal d' + (i % 3) + '">' +
       '<a class="thumb" href="/products/' + esc(p.slug) + '" tabindex="-1" aria-hidden="true">' +
       '<img src="' + esc(img1) + '" alt="' + esc(p.name) + '" loading="lazy" decoding="async" width="600" height="600">' +
-      (img2 && img2 !== img1 ? '<img class="alt" src="' + esc(img2) + '" alt="" loading="lazy" decoding="async" width="600" height="600">' : '') +
+      (img2 && img2 !== img1 ? '<img class="alt" src="' + esc(img2) + '" alt="' + esc(p.name) + ', second view" loading="lazy" decoding="async" width="600" height="600">' : '') +
       '<span class="badge' + (out ? ' out' : '') + '">' + (out ? 'Sold out' : esc(CATLABEL[p.category] || '')) + '</span></a>' +
       '<div class="body"><h3><a href="/products/' + esc(p.slug) + '">' + esc(p.name) + '</a></h3>' +
       '<p class="short">' + esc(p.shortDesc) + '</p>' +
@@ -439,7 +439,7 @@
     var qty = 1;
     root.innerHTML =
       '<div class="gallery"><div class="main">' + imgs.map(function (s, i) { return '<img class="' + (i === 0 ? 'on' : '') + '" src="' + esc(s) + '" alt="' + esc(p.name) + ', photo ' + (i + 1) + '">'; }).join('') + '</div>' +
-      (imgs.length > 1 ? '<div class="thumbs" role="group" aria-label="Choose photo">' + imgs.map(function (s, i) { return '<button type="button" data-i="' + i + '" aria-current="' + (i === 0) + '" aria-label="Photo ' + (i + 1) + '"><img src="' + esc(s) + '" alt=""></button>'; }).join('') + '</div>' : '') + '</div>' +
+      (imgs.length > 1 ? '<div class="thumbs" role="group" aria-label="Choose photo">' + imgs.map(function (s, i) { return '<button type="button" data-i="' + i + '" aria-current="' + (i === 0) + '" aria-label="Photo ' + (i + 1) + '"><img src="' + esc(s) + '" alt="' + esc(p.name) + ', thumbnail ' + (i + 1) + '"></button>'; }).join('') + '</div>' : '') + '</div>' +
       '<div class="buy-col"><span class="pill-soft">' + esc(CATLABEL[p.category] || '') + '</span>' +
       '<h1 style="margin-top:14px">' + esc(p.name) + '</h1>' +
       '<div class="price">' + rupees(p.price) + (p.compareAt ? ' <s>' + rupees(p.compareAt) + '</s>' : '') + '</div>' +
@@ -502,7 +502,7 @@
 
   // ---------- cart + checkout
   function lineHtml(l) {
-    return '<div class="line"><img src="' + esc(l.image) + '" alt=""><div><h3><a href="/products/' + esc(l.slug) + '">' + esc(l.name) + '</a></h3>' +
+    return '<div class="line"><img src="' + esc(l.image) + '" alt="' + esc(l.name) + '"><div><h3><a href="/products/' + esc(l.slug) + '">' + esc(l.name) + '</a></h3>' +
       '<div class="sub">' + rupees(l.unitPrice) + ' each' + (l.inStock ? '' : ' &middot; <span style="color:var(--danger)">not enough stock, please lower the quantity</span>') + '</div></div>' +
       '<div class="right"><strong>' + rupees(l.lineTotal) + '</strong><div class="qty" role="group" aria-label="Quantity for ' + esc(l.name) + '"><button type="button" data-dec="' + esc(l.productId) + '" aria-label="One less">&minus;</button><output>' + l.qty + '</output><button type="button" data-inc="' + esc(l.productId) + '" aria-label="One more">+</button></div>' +
       '<button class="linkbtn" type="button" data-rm="' + esc(l.productId) + '">Remove</button></div></div>';
@@ -604,7 +604,7 @@
       '<p class="muted" style="font-size:.85rem;margin:0">By placing the order you agree to our <a href="/policies/terms">terms</a> and <a href="/policies/returns">returns policy</a>.</p>' +
       '</form>' +
       '<aside class="panel summary" style="position:sticky;top:110px"><h2 style="font-size:1.5rem">Your order</h2>' +
-      q.lines.map(function (l) { return '<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><img src="' + esc(l.image) + '" alt="" style="width:52px;height:52px;border-radius:12px;object-fit:cover;background:var(--blush-2)"><div style="flex:1;font-size:.92rem"><b>' + esc(l.name) + '</b><div class="muted">Qty ' + l.qty + '</div></div><strong>' + rupees(l.lineTotal) + '</strong></div>'; }).join('') +
+      q.lines.map(function (l) { return '<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px"><img src="' + esc(l.image) + '" alt="' + esc(l.name) + '" style="width:52px;height:52px;border-radius:12px;object-fit:cover;background:var(--blush-2)"><div style="flex:1;font-size:.92rem"><b>' + esc(l.name) + '</b><div class="muted">Qty ' + l.qty + '</div></div><strong>' + rupees(l.lineTotal) + '</strong></div>'; }).join('') +
       '<div class="divider" style="margin:14px 0"></div>' + couponBox(coupon, q.couponMessage, q.coupon ? 'ok' : (coupon ? 'bad' : '')) + '<div style="height:12px"></div>' + totalsHtml(q) + '<p class="muted" style="font-size:.85rem"><a href="/cart">Edit your bag</a></p></aside>';
 
     if (addrs.length) $('#saved').addEventListener('change', function () {
@@ -678,7 +678,7 @@
       (o.status === 'cancelled' ? '<p class="notice" style="background:#fbe5e3;color:#7a1c16">This order was cancelled. Any stock was returned to the shelf.</p>' :
         '<div class="tracker" aria-label="Order progress">' + STAGES.map(function (s, i) { return '<div class="' + (i <= idx ? 'done' : '') + (i === idx ? ' now' : '') + '">' + s[0].toUpperCase() + s.slice(1) + '</div>'; }).join('') + '</div>') +
       '<div class="divider" style="margin:22px 0"></div>' +
-      o.items.map(function (l) { return '<div class="line"><img src="' + esc(l.image) + '" alt=""><div><h3>' + esc(l.name) + '</h3><div class="sub">Qty ' + l.qty + ' &middot; ' + rupees(l.unitPrice) + ' each</div></div><strong>' + rupees(l.lineTotal) + '</strong></div>'; }).join('') +
+      o.items.map(function (l) { return '<div class="line"><img src="' + esc(l.image) + '" alt="' + esc(l.name) + '"><div><h3>' + esc(l.name) + '</h3><div class="sub">Qty ' + l.qty + ' &middot; ' + rupees(l.unitPrice) + ' each</div></div><strong>' + rupees(l.lineTotal) + '</strong></div>'; }).join('') +
       '<div class="summary" style="margin-top:18px;max-width:420px;margin-left:auto">' + totalsHtml(o) + '</div>' +
       '<div class="two" style="margin-top:20px"><div class="card" style="padding:20px"><b>Delivering to</b><p style="margin:6px 0 0">' + esc(o.address.name) + '<br>' + esc(o.address.line1) + (o.address.line2 ? ', ' + esc(o.address.line2) : '') + '<br>' + esc(o.address.city) + ', ' + esc(o.address.state) + ' ' + esc(o.address.pincode) + '</p></div>' +
       '<div class="card" style="padding:20px"><b>Payment</b><p style="margin:6px 0 0">' + payLabel(o) + '</p>' + (o.paymentStatus === 'awaiting_payment' && o.status !== 'cancelled' ? '<button class="btn small" type="button" id="paynow" style="margin-top:10px">Pay ' + rupees(o.paymentMethod === 'cod' && o.advance ? o.advance : o.total) + ' now</button>' : '') + '<p class="muted" style="margin:6px 0 0;font-size:.88rem">Placed ' + new Date(o.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) + '</p></div></div>' +
@@ -732,7 +732,7 @@
       var r = await api('GET', '/me/orders'); var list = r.body.orders || [];
       panel.innerHTML = '<div class="tab-panel"><h2 style="font-size:1.6rem">Your orders</h2>' + (list.length ? list.map(function (o) {
         return '<article class="order-card reveal in"><div class="top"><div><b>' + esc(o.id) + '</b> <span class="muted" style="font-size:.88rem">&middot; ' + new Date(o.createdAt).toLocaleDateString('en-IN', { dateStyle: 'medium' }) + '</span></div><span class="status-pill ' + esc(o.status) + '">' + esc(o.status) + '</span></div>' +
-          '<div class="thumbs">' + o.items.map(function (l) { return '<img src="' + esc(l.image) + '" alt="" title="' + esc(l.name) + '">'; }).join('') + '</div>' +
+          '<div class="thumbs">' + o.items.map(function (l) { return '<img src="' + esc(l.image) + '" alt="' + esc(l.name) + '" title="' + esc(l.name) + '">'; }).join('') + '</div>' +
           '<div class="top"><span>' + o.items.reduce(function (s, l) { return s + l.qty; }, 0) + ' item(s) &middot; <strong>' + rupees(o.total) + '</strong></span><span style="display:flex;gap:16px;flex-wrap:wrap">' + (o.shipment && o.shipment.trackUrl ? '<a class="link-arrow" href="' + esc(o.shipment.trackUrl) + '" target="_blank" rel="noopener">Track</a>' : '') + '<a class="link-arrow" href="/order?id=' + esc(o.id) + '">Details <span aria-hidden="true">&rarr;</span></a></span></div></article>';
       }).join('') : '<div class="empty">No orders yet. <a href="/shop">Find your first routine</a>.</div>') + '</div>';
     }
