@@ -256,7 +256,7 @@
   }
 
   function productForm(p) {
-    p = p || { name: '', slug: '', category: 'serums', price: '', compareAt: '', stock: 10, shortDesc: '', description: '', images: [], active: true, featured: false };
+    p = p || { name: '', slug: '', category: 'serums', price: '', compareAt: '', stock: 10, shortDesc: '', description: '', images: [], active: true, featured: false, weightKg: '', lengthCm: '', breadthCm: '', heightCm: '' };
     var imgs = p.images.slice();
     function paint() {
       $('#imgs').innerHTML = imgs.map(function (s, i) { return '<div><img src="' + esc(s) + '" alt=""><button type="button" data-rmimg="' + i + '" aria-label="Remove photo">&times;</button></div>'; }).join('') || '<span class="muted">No photos yet.</span>';
@@ -267,7 +267,8 @@
       '<div class="two"><label class="l">Name<input class="field" name="name" required value="' + esc(p.name) + '"></label><label class="l">Category<select class="field" name="category">' + Object.keys(CATS).map(function (k) { return '<option value="' + k + '"' + (k === p.category ? ' selected' : '') + '>' + CATS[k] + '</option>'; }).join('') + '</select></label></div>' +
       '<div class="two"><label class="l">Price (₹)<input class="field" name="price" type="number" min="0" step="0.01" required value="' + esc(p.price) + '"></label><label class="l">Was price (optional)<input class="field" name="compareAt" type="number" min="0" step="0.01" value="' + esc(p.compareAt || '') + '"></label></div>' +
       '<div class="two"><label class="l">Stock<input class="field" name="stock" type="number" min="0" required value="' + esc(p.stock) + '"></label><label class="l">Short line (shop card)<input class="field" name="shortDesc" maxlength="240" value="' + esc(p.shortDesc) + '"></label></div>' +
-      '<label class="l">Package weight in kg (for shipping; empty = default from Settings)<input class="field" name="weightKg" type="number" min="0" step="0.01" placeholder="e.g. 0.25" value="' + esc(p.weightKg || '') + '"></label>' +
+      '<label class="l">Shiprocket: package weight in kg (empty = default from Settings)<input class="field" name="weightKg" type="number" min="0" step="0.01" placeholder="e.g. 0.25" value="' + esc(p.weightKg || '') + '"></label>' +
+      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">' + [['lengthCm','Length'],['breadthCm','Breadth'],['heightCm','Height']].map(function (d) { return '<label class="l">Shiprocket: ' + d[1] + ' (cm)<input class="field" name="' + d[0] + '" type="number" min="0" step="0.1" placeholder="default" value="' + esc(p[d[0]] || '') + '"></label>'; }).join('') + '</div>' +
       '<label class="l">Description<textarea class="field" name="description" rows="5">' + esc(p.description) + '</textarea></label>' +
       '<div><span class="l" style="display:block;margin-bottom:6px">Photos (resized in your browser)</span><div class="imgs" id="imgs"></div><input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple style="margin-top:10px"><p class="muted" id="upmsg" style="font-size:.85rem;margin:6px 0 0" aria-live="polite"></p></div>' +
       '<div class="two"><label class="l" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="active"' + (p.active ? ' checked' : '') + '> Show in the shop</label><label class="l" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="featured"' + (p.featured ? ' checked' : '') + '> Show on the home page</label></div>' +
@@ -289,7 +290,7 @@
     });
     $('#pf').addEventListener('submit', async function (e) {
       e.preventDefault(); var f = e.target, err = $('#pf-err'); err.textContent = '';
-      var body = { name: f.name.value.trim(), category: f.category.value, price: f.price.value, compareAt: f.compareAt.value || null, stock: f.stock.value, shortDesc: f.shortDesc.value.trim(), description: f.description.value.trim(), active: f.active.checked, featured: f.featured.checked, images: imgs, weightKg: f.weightKg.value };
+      var body = { name: f.name.value.trim(), category: f.category.value, price: f.price.value, compareAt: f.compareAt.value || null, stock: f.stock.value, shortDesc: f.shortDesc.value.trim(), description: f.description.value.trim(), active: f.active.checked, featured: f.featured.checked, images: imgs, weightKg: f.weightKg.value, lengthCm: f.lengthCm.value, breadthCm: f.breadthCm.value, heightCm: f.heightCm.value };
       var r = p.id ? await api('PUT', '/admin/products/' + p.id, body) : await api('POST', '/admin/products', body);
       if (r.status !== 200 && r.status !== 201) { err.textContent = r.body.error || 'Could not save.'; return; }
       closeModal(); toast('Product saved. The storefront is updated.'); products();
