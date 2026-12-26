@@ -84,9 +84,18 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
     if (o.sr_order_id) return o;
     const [st, cfg] = await Promise.all([settings(), getSettings()]);
     const ids = (o.items || []).map((l) => l.productId);
-    const prods = ids.length ? must(await db().from('products').select('id, weight_kg').in('id', ids)) : [];
+    const prods = ids.length ? must(await db().from('products').select('id, weight_kg, length_cm, breadth_cm, height_cm').in('id', ids)) : [];
     let weight = 0;
-    (o.items || []).forEach((l) => { const p = prods.find((x) => x.id === l.productId); weight += (Number(p && p.weight_kg) || st.weight) * l.qty; });
+    // Box: longest length and breadth of any item; heights stacked. Products with no size use the Settings default.
+    let L = 0, B = 0, H = 0;
+    (o.items || []).forEach((l) => {
+      const p = prods.find((x) => x.id === l.productId) || {};
+      weight += (Number(p.weight_kg) || st.weight) * l.qty;
+      L = Math.max(L, Number(p.length_cm) || st.length);
+      B = Math.max(B, Number(p.breadth_cm) || st.breadth);
+      H += (Number(p.height_cm) || st.height) * l.qty;
+    });
+    if (!L) { L = st.length; B = st.breadth; H = st.height; }
     // our tax is added on top of item prices; Shiprocket expects tax-inclusive prices
     const k = 1 + (Number(cfg.tax.rate) || 0) / 100;
     const a = o.address || {};
@@ -105,7 +114,7 @@ function createShiprocket({ db, must, getSettings, onStatus }) {
       order_items: (o.items || []).map((l) => ({ name: String(l.name).slice(0, 200), sku: l.slug || l.productId, units: l.qty, selling_price: r2(l.unitPrice * k) })),
       payment_method: paidOnline ? 'Prepaid' : 'COD',
       shipping_charges: r2(o.shipping), total_discount: r2(Number(o.discount) * k + advance), sub_total: r2(Number(o.subtotal) * k),
-      length: st.length, breadth: st.breadth, height: st.height, weight: Math.max(0.05, Math.round(weight * 1000) / 1000)
+      length: Math.round(L * 10) / 10, breadth: Math.round(B * 10) / 10, height: Math.round(H * 10) / 10, weight: Math.max(0.05, Math.round(weight * 1000) / 1000)
     };
     try {
       let j;

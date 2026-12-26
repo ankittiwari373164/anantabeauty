@@ -91,7 +91,7 @@ const publicStore = (st) => Object.assign({}, st, { notifyEmail: undefined });
 function productOut(r) {
   return { id: r.id, slug: r.slug, name: r.name, category: r.category, price: num(r.price), compareAt: num(r.compare_at),
     shortDesc: r.short_desc, description: r.description, images: r.images || [], stock: r.stock, active: r.active,
-    featured: r.featured, sourceUrl: r.source_url, weightKg: num(r.weight_kg) };
+    featured: r.featured, sourceUrl: r.source_url, weightKg: num(r.weight_kg), lengthCm: num(r.length_cm), breadthCm: num(r.breadth_cm), heightCm: num(r.height_cm) };
 }
 // storefront gets the lighter WebP copies of the built-in photos (uploaded photos stay as they are)
 const webp = (u) => (typeof u === 'string' && /^\/img\/[\w-]+\.jpe?g$/i.test(u) ? u.replace(/\.jpe?g$/i, '.webp') : u);
@@ -217,8 +217,15 @@ function productFromBody(b, existing) {
   const wRaw = b.weightKg === undefined ? (existing ? existing.weightKg : null) : b.weightKg;
   const weight = wRaw === null || wRaw === '' ? null : Number(wRaw);
   if (weight !== null && !(weight > 0 && weight < 100)) return { error: 'Weight must be in kg, for example 0.25.' };
+  const dim = {};
+  for (const [k, col] of [['lengthCm', 'length_cm'], ['breadthCm', 'breadth_cm'], ['heightCm', 'height_cm']]) {
+    const raw = b[k] === undefined ? (existing ? existing[k] : null) : b[k];
+    const v = raw === null || raw === '' || raw === undefined ? null : Number(raw);
+    if (v !== null && !(v > 0 && v < 200)) return { error: 'Package size must be in cm, between 0.5 and 200.' };
+    dim[col] = v;
+  }
   return { row: { slug, name, category: b.category, price: money(price), compare_at: b.compareAt ? money(Number(b.compareAt)) : null,
-    short_desc: str(b.shortDesc, 240), description: String(b.description || '').slice(0, 4000), images, stock, weight_kg: weight,
+    short_desc: str(b.shortDesc, 240), description: String(b.description || '').slice(0, 4000), images, stock, weight_kg: weight, ...dim,
     active: b.active !== false, featured: !!b.featured } };
 }
 function couponFromBody(b, existing) {
